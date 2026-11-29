@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    CTDP · RSIP 作战台
    第一代：链式时延协议（神圣座位 / 下必为例 / 线性时延）
    第二代：递归稳态迭代协议（国策树 / 递归熄灭 / 内化进度）
@@ -15,15 +15,20 @@ const nowISO = () => new Date().toISOString();
 
 const LS_STATE = 'ctdp-state-v1';
 const LS_SYNC = 'ctdp-sync-v1';
-const APP_VERSION = 'v0.03';
+const APP_VERSION = 'v0.04';
 const DATA_REPO = { owner: 'Zulmett4', repo: 'ctdp-data', path: 'data.json' };
 const repoOwner = () => syncCfg.owner || DATA_REPO.owner;
 const repoName = () => syncCfg.repo || DATA_REPO.repo;
 const HABIT_DAYS = 66; // 内化进度参考：习惯形成平均约66天
 
+/* 结算日界线与加策刷新①统一：同一条时钟 */
+function dayStartMin() {
+  const a = hmMin(state?.settings?.addWin1 ?? '07:30');
+  if (a >= 0) return a;
+  return (state?.settings?.dayStartHour ?? 4) * 60;
+}
 function dayStr(d = new Date()) {
-  const off = (state?.settings?.dayStartHour ?? 4);
-  const t = new Date(d.getTime() - off * 3600e3);
+  const t = new Date(d.getTime() - dayStartMin() * 60e3);
   return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
 }
 function addDays(ds, n) {
@@ -112,6 +117,7 @@ function defaultState() {
       aux: { nodes: [], precedents: [], best: 0 },
       session: null, // {chainId,startTs,minutes,kind:'focus'|'scout',task,doneNotified}
       reserve: null, // {startTs,deadlineTs,expired}
+      stats: { scouts: 0 },
     },
     rsip: {
       policies: [], // {id,name,rule,type:'passive'|'semi'|'active',trigger,upgradeable,upgrades,lastUpgradeDate,totalDays,createdAt}
@@ -136,6 +142,8 @@ try {
   const d = defaultState();
   state.settings = Object.assign({}, d.settings, state.settings || {});
   state.rsip = Object.assign({}, d.rsip, state.rsip || {});
+  state.ctdp = Object.assign({}, d.ctdp, state.ctdp || {});
+  state.ctdp.stats = Object.assign({ scouts: 0 }, state.ctdp.stats || {});
   state.rsip.ach = state.rsip.ach || {};
   state.rsip.addLog = state.rsip.addLog || {};
   // 旧版「当日已加策」迁移到加策窗口
@@ -296,7 +304,12 @@ function startSession(chainId, kind = 'focus') {
 function completeSession() {
   const s = state.ctdp.session;
   if (!s) return;
-  if (s.kind === 'scout') { state.ctdp.session = null; toast('侦查结束，不影响链长'); touch(); return; }
+  if (s.kind === 'scout') {
+    state.ctdp.session = null;
+    state.ctdp.stats = state.ctdp.stats || { scouts: 0 };
+    state.ctdp.stats.scouts = (state.ctdp.stats.scouts || 0) + 1;
+    toast('侦查结束，不影响链长'); touch(); return;
+  }
   const c = chainById(s.chainId);
   const elapsed = Date.now() - s.startTs;
   if (elapsed < s.minutes * 60e3) { focusRuling(); return; }
@@ -744,6 +757,7 @@ function addToTree(kind, refId, parentId) {
 }
 function policyForm(id) {
   const p = id ? policyById(id) : null;
+  pfImgBuf = p?.iconImg || null;
   openModal(`
     <h2>${p ? '编辑国策' : '设计新国策'}</h2>
     <div class="m-sub">好国策 = 具体动作 + 明确触发 + 低维护成本。优先"被动/半被动"，避免空泛指标。</div>
@@ -752,6 +766,16 @@ function policyForm(id) {
         ${POLICY_EMOJIS.map(e => `<button class="emoji-b ${(p?.icon || policyIcon(p)) === e ? 'on' : ''}" data-action="pf-icon" data-id="${e}">${e}</button>`).join('')}
       </div>
       <input id="pf-icon" value="${esc(p?.icon || '')}" maxlength="4" placeholder="自定义：粘贴一个 emoji（可留空用自动图标）">
+    </div>
+    <div class="field"><label>自定义图片图标（可选）</label>
+      <div class="imgpick">
+        <div class="imgpick-prev" id="pf-img-prev">${p?.iconImg ? `<img src="${p.iconImg}" alt="">` : '<span>96px</span>'}</div>
+        <div style="flex:1;min-width:0">
+          <input type="file" id="pf-img" accept="image/*" style="font-size:.74rem">
+          <div class="muted small" style="margin-top:4px">自动压缩成 96×96（约 3–8KB）存进同步数据；图片多了会变大，日常用 emoji 就够。</div>
+        </div>
+      </div>
+      <button class="btn ghost sm" data-action="pf-img-clear" type="button">清除图片，用 emoji</button>
     </div>
     <div class="field"><label>国策名（可中二）</label><input id="pf-name" value="${esc(p?.name || '')}" placeholder="例：先发制人 / 神清气爽 / 夜幕降临"></div>
     <div class="field"><label>规则原文（具体、可判定）</label><textarea id="pf-rule" placeholder="例：起床后30分钟内不得使用抖音、小红书">${esc(p?.rule || '')}</textarea></div>
@@ -769,7 +793,7 @@ function policyForm(id) {
 function policySave(id) {
   const name = $('#pf-name').value.trim(), rule = $('#pf-rule').value.trim();
   if (!name || !rule) { toast('名称和规则原文必填'); return; }
-  const data = { name, rule, type: $('#pf-type').value, trigger: $('#pf-trigger').value.trim(), upgradeable: $('#pf-up').checked, icon: ($('#pf-icon')?.value || '').trim() };
+  const data = { name, rule, type: $('#pf-type').value, trigger: $('#pf-trigger').value.trim(), upgradeable: $('#pf-up').checked, icon: ($('#pf-icon')?.value || '').trim(), iconImg: pfImgBuf || '' };
   if (id) Object.assign(policyById(id), data);
   else state.rsip.policies.push({ id: uid(), ...data, upgrades: 0, totalDays: 0, createdAt: dayStr() });
   closeModal(); touch();
@@ -1121,23 +1145,62 @@ function policyIcon(p) {
   for (const [re, e] of POLICY_ICON_KEYS) if (re.test(p.name || '')) return e;
   return DEFAULT_POLICY_ICON[p.type] || '📌';
 }
+/* 自定义图片图标优先，emoji 作为默认与兜底 */
+function policyGlyph(p) {
+  return (p && p.iconImg) ? `<img class="p-ico-img" src="${p.iconImg}" alt="">` : `<span class="p-ico">${policyIcon(p)}</span>`;
+}
+let pfImgBuf; // 当前编辑表单里的图片 dataURL（undefined=未改）
+function shrinkImage(file, cb) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const S = 96, cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const ctx = cv.getContext('2d');
+      const r = Math.min(img.width, img.height);
+      ctx.drawImage(img, (img.width - r) / 2, (img.height - r) / 2, r, r, 0, 0, S, S);
+      let out = '';
+      try { out = cv.toDataURL('image/webp', 0.72); } catch {}
+      if (!out || !out.startsWith('data:image/webp')) out = cv.toDataURL('image/jpeg', 0.72);
+      cb(out);
+    };
+    img.onerror = () => cb(null);
+    img.src = fr.result;
+  };
+  fr.onerror = () => cb(null);
+  fr.readAsDataURL(file);
+}
 
-/* ───────── 成就系统（Steam 风格） ───────── */
+/* ───────── 成就系统（Steam 风格 · 点数与稀有度） ───────── */
+const RARITY = { common: { n: '普通', c: 'var(--dim)' }, rare: { n: '稀有', c: 'var(--blue)' }, epic: { n: '史诗', c: 'var(--purple)' }, legend: { n: '传说', c: 'var(--gold)' } };
 const ACH = [
-  { id: 'first', n: '初登王座', d: '完成第一个专注节点', ic: '👑', goal: 1, cur: () => allNodes().length },
-  { id: 'chain10', n: '十连斩', d: '单条专注链达到 10 节点', ic: '🔗', goal: 10, cur: () => bestEver() },
-  { id: 'chain30', n: '三十而立', d: '单条专注链达到 30 节点', ic: '⚔️', goal: 30, cur: () => bestEver() },
-  { id: 'day4h', n: '四小时马拉松', d: '单日累计专注满 4 小时', ic: '🌙', goal: 240, cur: () => maxDayMinutes(), unit: '分钟' },
-  { id: 'total20h', n: '二十小时行者', d: '累计专注满 20 小时', ic: '💠', goal: 20, cur: () => Math.round(totalMinutes() / 60), unit: '小时' },
-  { id: 'reserve10', n: '如约而至', d: '预约链累计履约 10 次', ic: '🤝', goal: 10, cur: () => (state.ctdp.aux.nodes || []).length },
-  { id: 'settle1', n: '第一份判词', d: '完成首次每日结算', ic: '📜', goal: 1, cur: () => settledDays() },
-  { id: 'settle7', n: '七日不断', d: '累计完成 7 次结算', ic: '🗓️', goal: 7, cur: () => settledDays() },
-  { id: 'habit66', n: '内化之证', d: '任一立国策内化满 66 天', ic: '🌱', goal: 66, cur: () => maxPolicyDays() },
-  { id: 'tree10', n: '国策森林', d: '国策树同时存在 10 个节点', ic: '🌳', goal: 10, cur: () => state.rsip.tree.length },
-  { id: 'wins20', n: '喜报满仓', d: '累计记录 20 条喜报', ic: '🎉', goal: 20, cur: () => allWins().length },
-  { id: 'phoenix', n: '浴火重生', d: '链断裂后重新修到 5 节点', ic: '🔥', goal: 5, cur: () => (hadBreak() && maxCurChain() >= 5 ? 5 : Math.min(maxCurChain(), 4)) },
+  { id: 'first', n: '初登王座', d: '完成第一个专注节点', ic: '👑', pt: 10, r: 'common', goal: 1, cur: () => allNodes().length },
+  { id: 'chain10', n: '十连斩', d: '单条专注链达到 10 节点', ic: '🔗', pt: 25, r: 'rare', goal: 10, cur: () => bestEver() },
+  { id: 'chain30', n: '三十而立', d: '单条专注链达到 30 节点', ic: '⚔️', pt: 50, r: 'epic', goal: 30, cur: () => bestEver() },
+  { id: 'chain50', n: '五十连斩', d: '单条专注链达到 50 节点', ic: '🗡️', pt: 100, r: 'legend', goal: 50, cur: () => bestEver() },
+  { id: 'day4h', n: '四小时马拉松', d: '单日累计专注满 4 小时', ic: '🌙', pt: 25, r: 'rare', goal: 240, cur: () => maxDayMinutes(), unit: '分钟' },
+  { id: 'total20h', n: '二十小时行者', d: '累计专注满 20 小时', ic: '💠', pt: 25, r: 'rare', goal: 20, cur: () => Math.round(totalMinutes() / 60), unit: '小时' },
+  { id: 'total100h', n: '百小时宗师', d: '累计专注满 100 小时', ic: '🏛️', pt: 100, r: 'legend', goal: 100, cur: () => Math.round(totalMinutes() / 60), unit: '小时' },
+  { id: 'reserve10', n: '如约而至', d: '预约链累计履约 10 次', ic: '🤝', pt: 25, r: 'rare', goal: 10, cur: () => (state.ctdp.aux.nodes || []).length },
+  { id: 'settle1', n: '第一份判词', d: '完成首次每日结算', ic: '📜', pt: 10, r: 'common', goal: 1, cur: () => settledDays() },
+  { id: 'settle7', n: '七日不断', d: '累计完成 7 次结算', ic: '🗓️', pt: 25, r: 'rare', goal: 7, cur: () => settledDays() },
+  { id: 'settle30', n: '月度铁律', d: '累计完成 30 次结算', ic: '🏅', pt: 50, r: 'epic', goal: 30, cur: () => settledDays() },
+  { id: 'habit66', n: '内化之证', d: '任一立国策内化满 66 天', ic: '🌱', pt: 50, r: 'epic', goal: 66, cur: () => maxPolicyDays() },
+  { id: 'tree10', n: '国策森林', d: '国策树同时存在 10 个节点', ic: '🌳', pt: 25, r: 'rare', goal: 10, cur: () => state.rsip.tree.length },
+  { id: 'wins20', n: '喜报满仓', d: '累计记录 20 条喜报', ic: '🎉', pt: 25, r: 'rare', goal: 20, cur: () => allWins().length },
+  { id: 'bigwin', n: '大赢家', d: '记录一条"大赢"喜报', ic: '🏆', pt: 25, r: 'rare', goal: 1, cur: () => allWins().filter(w => w.size === 3).length },
+  { id: 'phoenix', n: '浴火重生', d: '链断裂后重新修到 5 节点', ic: '🔥', pt: 50, r: 'epic', goal: 5, cur: () => (hadBreak() && maxCurChain() >= 5 ? 5 : Math.min(maxCurChain(), 4)) },
+  { id: 'precedent1', n: '判例法开端', d: '立下第一条永久判例', ic: '⚖️', pt: 10, r: 'common', goal: 1, cur: () => precedentsCount() },
+  { id: 'precedent5', n: '法典五章', d: '累计立下 5 条判例', ic: '📖', pt: 50, r: 'epic', goal: 5, cur: () => precedentsCount() },
+  { id: 'scout10', n: '侦察兵', d: '完成 10 次侦查任务', ic: '🔭', pt: 25, r: 'rare', goal: 10, cur: () => (state.ctdp.stats?.scouts || 0) },
+  { id: 'group1', n: '合纵连横', d: '组建第一个国策组', ic: '🧩', pt: 10, r: 'common', goal: 1, cur: () => state.rsip.groups.length },
 ];
+const ACH_POINTS_MAX = ACH.reduce((a, x) => a + x.pt, 0);
 function allNodes() { return state.ctdp.chains.flatMap(c => (c.nodes || []).filter(n => n.kind !== 'scout')); }
+function precedentsCount() {
+  return state.ctdp.chains.reduce((a, c) => a + (c.precedents || []).length, 0) + (state.ctdp.aux.precedents || []).length;
+}
 function bestEver() {
   return Math.max(0, ...state.ctdp.chains.map(c => Math.max(c.best || 0, (c.nodes || []).filter(n => n.kind !== 'scout').length)));
 }
@@ -1176,41 +1239,55 @@ function pumpAch() {
   const el = document.createElement('div');
   el.className = 'ach-pop';
   el.innerHTML = `<div class="ach-pop-ic">${a.ic}</div>
-    <div class="ach-pop-body"><div class="ach-pop-k">成就已解锁</div><div class="ach-pop-n">${esc(a.n)}</div><div class="ach-pop-d">${esc(a.d)}</div></div>`;
-  el.style.setProperty('--ach-tint', a.id.charCodeAt(0) % 2 ? 'var(--gold)' : 'var(--blue)');
+    <div class="ach-pop-body"><div class="ach-pop-k">成就已解锁 · +${a.pt} 点</div><div class="ach-pop-n">${esc(a.n)}<span class="ach-r" style="color:${RARITY[a.r].c}">${RARITY[a.r].n}</span></div><div class="ach-pop-d">${esc(a.d)}</div></div>`;
+  el.className = 'ach-pop r-' + a.r;
   box.appendChild(el);
   setTimeout(() => { el.classList.add('out'); }, 2400);
   setTimeout(() => { el.remove(); achShowing = false; pumpAch(); }, 2900);
 }
-function achSection() {
+function achSummary() {
   const got = achState();
   const n = ACH.filter(a => got[a.id]).length;
+  const pts = ACH.filter(a => got[a.id]).reduce((a, x) => a + x.pt, 0);
+  return { got, n, pts };
+}
+function achSection() {
+  const { got, n, pts } = achSummary();
   const preview = ACH.slice(0, 4);
-  return `<div class="sec-title">${icon('trophy')} 成就 <span class="muted small num">${n}/${ACH.length}</span></div>
+  return `<div class="sec-title">${icon('trophy')} 成就 <span class="muted small num">${n}/${ACH.length} · ${pts} 点</span></div>
   <div class="card ach-sum">
+    <div class="ach-head"><span>完成度</span><b class="num">${n}/${ACH.length}</b></div>
     <div class="ach-bar"><i style="width:${n / ACH.length * 100}%"></i></div>
     <div class="ach-preview">${preview.map(a => `<div class="ach-mini ${got[a.id] ? 'on' : ''}" data-action="ach-panel"><b>${a.ic}</b><span>${esc(a.n)}</span></div>`).join('')}
       <div class="ach-mini more" data-action="ach-panel"><b>＋${ACH.length - preview.length}</b><span>全部</span></div></div>
-    <button class="btn sm block" data-action="ach-panel" style="margin-top:10px">查看全部成就</button>
+    <button class="btn sm block" data-action="ach-panel" style="margin-top:10px">查看全部成就（${pts} / ${ACH_POINTS_MAX} 点）</button>
   </div>`;
 }
 function achPanel() {
-  const got = achState();
-  const n = ACH.filter(a => got[a.id]).length;
-  openModal(`<div class="modal-head"><h2>${icon('trophy')} 成就 ${n}/${ACH.length}</h2><button class="modal-x" data-action="close-modal">✕</button></div>
-    <div class="ach-grid">
-      ${ACH.map(a => {
-        const on = !!got[a.id];
-        const p = achProgress(a);
-        return `<div class="ach-card ${on ? 'on' : ''}">
-          <div class="ach-ico">${a.ic}</div>
-          <div class="ach-txt"><div class="ach-name">${esc(a.n)}</div><div class="ach-desc">${esc(a.d)}</div>
-          ${on ? `<div class="ach-when">解锁于 ${new Date(got[a.id]).toLocaleDateString('zh-CN')}</div>`
-            : `<div class="ach-prog"><i style="width:${p / a.goal * 100}%"></i></div><div class="ach-when">${p}/${a.goal}${a.unit || ''}</div>`}
-          </div></div>`;
-      }).join('')}
+  const { got, n, pts } = achSummary();
+  const byR = ['legend', 'epic', 'rare', 'common'];
+  openModal(`<div class="modal-head"><h2>${icon('trophy')} 成就墙</h2><button class="modal-x" data-action="close-modal">✕</button></div>
+    <div class="ach-top">
+      <div class="ach-pt"><b class="num">${pts}</b><span>成就点数 / ${ACH_POINTS_MAX}</span></div>
+      <div class="ach-cnt"><b class="num">${n}</b><span>已解锁 / ${ACH.length}</span></div>
     </div>
-    <div class="muted small" style="text-align:center;margin-top:10px">成就只记录里程碑，不设惩罚；断链不影响已解锁成就。</div>`);
+    <div class="ach-bar" style="margin-bottom:12px"><i style="width:${n / ACH.length * 100}%"></i></div>
+    ${byR.map(r => {
+      const list = ACH.filter(a => a.r === r);
+      if (!list.length) return '';
+      return `<div class="ach-grp"><div class="ach-grp-t" style="color:${RARITY[r].c}">${RARITY[r].n} · ${list.filter(a => got[a.id]).length}/${list.length}</div>
+        <div class="ach-grid">${list.map(a => {
+          const on = !!got[a.id];
+          const p = achProgress(a);
+          return `<div class="ach-card r-${a.r} ${on ? 'on' : ''}">
+            <div class="ach-ico">${a.ic}</div>
+            <div class="ach-txt"><div class="ach-name">${esc(a.n)}<span class="ach-pt-badge">${a.pt}</span></div><div class="ach-desc">${esc(a.d)}</div>
+            ${on ? `<div class="ach-when">解锁于 ${new Date(got[a.id]).toLocaleDateString('zh-CN')}</div>`
+              : `<div class="ach-prog"><i style="width:${p / a.goal * 100}%"></i></div><div class="ach-when">${p}/${a.goal}${a.unit || ''}</div>`}
+            </div></div>`;
+        }).join('')}</div></div>`;
+    }).join('')}
+    <div class="muted small" style="text-align:center;margin-top:10px">成就只记录里程碑，不设惩罚；断链不影响已解锁成就。稀有度按难度分四档。</div>`);
 }
 
 /* ───────── 结算成功动画（Apple Pay 风格） ───────── */
@@ -1225,6 +1302,25 @@ function showSuccess(title, sub, tone = 'ok') {
   try { if (state.settings.vibrate && navigator.vibrate) navigator.vibrate(30); } catch {}
   setTimeout(() => el.classList.add('out'), 1500);
   setTimeout(() => el.remove(), 2050);
+}
+
+/* ───────── 更新日志 ───────── */
+const CHANGELOG = [
+  { v: 'v0.01', d: '初版 · 界面原型', items: ['CTDP 核心：专注链 / 神圣座位 / 预约辅助链 / 下必为例', 'RSIP 核心：国策库与国策树、每日结算、递归熄灭', '本地存储 + GitHub 私有仓同步', '部署为 PWA，可添加到主屏幕'] },
+  { v: 'v0.02', d: '稳定性与视觉', items: ['违规判定弹窗程序级锁死，不可绕过', '崩塌总结弹窗、判例库页面', '三三制编制与六兵种', '应用图标重做（多尺寸）', '同步超时与自动重试、离线壳缓存修复'] },
+  { v: 'v0.03', d: '通用化改版', items: ['去除特定人群设定，转为通用工具', '15 条概念批注（? 点开即解释）', '5 页问答式新手引导，可"下次不再提醒"', '界面图标统一为开源图标集', '设置页折叠分区、4 个标准国策包', '链长增长曲线、双主题、断裂抖动与震动', '底部中央大按钮：一键快速开始'] },
+  { v: 'v0.04', d: '本次更新', items: ['加策改为窗口制：默认 07:30 / 23:00 刷新，时刻可自改', '结算日界线与加策刷新统一为同一条时钟', '成就系统：20 个成就、成就点数、四档稀有度、解锁提示', '结算完成动画（对勾描边）', '国策图标：自动匹配 emoji + 可上传自定义小图', '新增更新日志（本页）'] },
+];
+function changelogPanel() {
+  openModal(`<div class="modal-head"><h2>${icon('scroll')} 更新日志</h2><button class="modal-x" data-action="close-modal">✕</button></div>
+    <div class="m-sub">只记录大方向，细节请在应用中自行体验。当前版本 ${APP_VERSION}。</div>
+    <div class="log-list">
+      ${CHANGELOG.slice().reverse().map(e => `<div class="log-entry">
+        <div class="log-head"><b>${e.v}</b><span>${esc(e.d)}</span></div>
+        <ul>${e.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+      </div>`).join('')}
+    </div>
+    <div class="muted small" style="text-align:center;margin-top:10px">后续每个版本都会在这里追加一条。</div>`);
 }
 
 /* ───────── 视图 ───────── */
@@ -1392,7 +1488,7 @@ function renderNode(n, isRoot) {
     const pct = Math.min(100, (p.totalDays || 0) / HABIT_DAYS * 100);
     inner = `<div class="tcard lit ${frozen ? 'frozen' : ''}">
       <div class="t-head">
-        <div class="t-name"><span class="p-ico">${policyIcon(p)}</span>${esc(p.name)}
+        <div class="t-name">${policyGlyph(p)}${esc(p.name)}
           <span class="tag ${p.type}">${{ passive: '被动', semi: '半被动', active: '主动' }[p.type]}</span>
           ${p.upgradeable ? `<span class="tag up">+${p.upgrades || 0}</span>` : ''}
           ${frozen ? '<span class="tag frozen">冻结</span>' : ''}
@@ -1423,7 +1519,7 @@ function renderNode(n, isRoot) {
           const p = policyById(pid);
           const dark = (n.darkMembers || []).includes(pid);
           const fz = isFrozen(pid, dayStr());
-          return `<div class="gm ${dark ? 'dark' : ''}"><span><span class="dot"></span>${policyIcon(p)} ${esc(p?.name || '?')}${fz ? ' ❄' : ''}</span><span class="num">${p?.totalDays || 0}天</span></div>`;
+          return `<div class="gm ${dark ? 'dark' : ''}"><span><span class="dot"></span>${policyGlyph(p)} ${esc(p?.name || '?')}${fz ? ' ❄' : ''}</span><span class="num">${p?.totalDays || 0}天</span></div>`;
         }).join('')}
       </div>
       <div class="habit-label"><span>存活线：≥${Math.max(1, total - g.tolerance)} 策点亮</span><span>入树 ${n.addedDate}</span></div>
@@ -1453,7 +1549,7 @@ function viewTree() {
       const pct = Math.min(100, (p.totalDays || 0) / HABIT_DAYS * 100);
       return `<div class="lib-card">
         <div class="t-head" style="display:flex;justify-content:space-between;align-items:center">
-          <div class="t-name"><span class="p-ico">${policyIcon(p)}</span>${esc(p.name)} <span class="tag ${p.type}">${{ passive: '被动', semi: '半被动', active: '主动' }[p.type]}</span></div>
+          <div class="t-name">${policyGlyph(p)}${esc(p.name)} <span class="tag ${p.type}">${{ passive: '被动', semi: '半被动', active: '主动' }[p.type]}</span></div>
           <span class="muted small num">内化 ${p.totalDays || 0}天</span>
         </div>
         <div class="t-rule muted small" style="margin-top:3px">${esc(p.rule)}</div>
@@ -1503,7 +1599,7 @@ function viewReview() {
         if (u.frozen) return `<div class="settle-row"><div class="s-name">${esc(u.name)}<small>❄ 冻结中，自动跳过</small></div><span class="tag frozen">冻结</span></div>`;
         const m = settleMarks[u.pid];
         return `<div class="settle-row">
-          <div class="s-name"><span class="p-ico">${policyIcon(policyById(u.pid))}</span>${esc(u.name)}${u.dark ? ' <span class="tag dark">已熄灭·可复燃</span>' : ''}<small>${esc(u.rule || '')}${u.groupName ? ` · ${esc(u.groupName)}` : ''}</small></div>
+          <div class="s-name">${policyGlyph(policyById(u.pid))}${esc(u.name)}${u.dark ? ' <span class="tag dark">已熄灭·可复燃</span>' : ''}<small>${esc(u.rule || '')}${u.groupName ? ` · ${esc(u.groupName)}` : ''}</small></div>
           <div class="seg">
             <button data-action="mark" data-id="${u.pid}" data-v="ok" class="${m === 'ok' ? 'ok-on' : ''}">达标</button>
             <button data-action="mark" data-id="${u.pid}" data-v="fail" class="${m === 'fail' ? 'fail-on' : ''}">违规</button>
@@ -1618,10 +1714,11 @@ function viewSettings() {
       <div class="set-row"><div class="s-label">专注时长<small>神圣座位单次任务（分钟）</small></div><input type="number" id="set-focus" min="5" max="240" value="${st.focusMin}"></div>
       <div class="set-row"><div class="s-label">预约时延<small>打响指后必须启动的分钟数</small></div><input type="number" id="set-reserve" min="1" max="120" value="${st.reserveMin}"></div>
       <div class="set-row"><div class="s-label">侦查任务<small>低阻力启动（分钟）</small></div><input type="number" id="set-scout" min="1" max="30" value="${st.scoutMin}"></div>
-      <div class="set-row"><div class="s-label">日界线<small>结算意义上的"一天"从几点开始（0-6时）</small></div><input type="number" id="set-daystart" min="0" max="6" value="${st.dayStartHour}"></div>
+      <div class="set-row"><div class="s-label">结算日界线<small>已与加策刷新①统一：每日 ${st.addWin1 || '07:30'} 换日（不再单独设置）</small></div><span class="tag passive">统一时钟</span></div>
       <button class="btn block sm" data-action="settings-save" style="margin-top:10px">保存参数</button>
     </div></details>
     <details class="set-sec"><summary>${icon('book')} 数据与帮助</summary><div class="sec-body">
+      <div class="set-row"><div class="s-label">更新日志<small>从 v0.01 到当前版本</small></div><button class="btn sm" data-action="changelog">查看</button></div>
       <div class="set-row"><div class="s-label">成就图鉴<small>查看已解锁 / 未解锁</small></div><button class="btn sm" data-action="ach-panel">查看</button></div>
       <div class="set-row"><div class="s-label">新手引导<small>重新查看协议问答引导</small></div><button class="btn sm" data-action="guide-reopen">查看</button></div>
       <div class="set-row"><div class="s-label">数据备份<small>导出/导入 JSON（含全部纪录）</small></div>
@@ -1714,6 +1811,12 @@ document.addEventListener('click', e => {
       document.querySelectorAll('.emoji-b').forEach(b => b.classList.toggle('on', b.dataset.id === id));
     },
     'ach-panel': achPanel,
+    'changelog': changelogPanel,
+    'pf-img-clear': () => {
+      pfImgBuf = null;
+      const inp = $('#pf-img'); if (inp) inp.value = '';
+      const prev = $('#pf-img-prev'); if (prev) prev.innerHTML = '<span>96px</span>';
+    },
     'collapse-ack': () => { closeModal(); showSuccess('判决生效', '崩塌已归档 · 内化进度保留', 'warn'); },
     'quick-panel': quickPanel,
     'pack-form': packForm,
@@ -1761,7 +1864,7 @@ document.addEventListener('click', e => {
       state.settings.focusMin = Math.max(5, parseInt($('#set-focus').value) || 60);
       state.settings.reserveMin = Math.max(1, parseInt($('#set-reserve').value) || 15);
       state.settings.scoutMin = Math.max(1, parseInt($('#set-scout').value) || 5);
-      state.settings.dayStartHour = Math.min(6, Math.max(0, parseInt($('#set-daystart').value) || 4));
+      if ($('#set-daystart')) state.settings.dayStartHour = Math.min(6, Math.max(0, parseInt($('#set-daystart').value) || 4));
       if ($('#set-aw1')) state.settings.addWin1 = $('#set-aw1').value || '07:30';
       if ($('#set-aw2')) state.settings.addWin2 = $('#set-aw2').value || '';
       toast('参数已保存'); touch();
@@ -1814,6 +1917,16 @@ document.addEventListener('change', e => {
     state.ctdp.session.branch = e.target.value; touch();
   }
   if (e.target.id === 'chart-chain') { chartSel = e.target.value; render(); }
+  if (e.target.id === 'pf-img' && e.target.files && e.target.files[0]) {
+    const f = e.target.files[0];
+    if (f.size > 8 * 1024 * 1024) { toast('图片太大，换一张小的'); e.target.value = ''; return; }
+    shrinkImage(f, url => {
+      if (!url) { toast('图片读取失败'); return; }
+      pfImgBuf = url;
+      const prev = $('#pf-img-prev'); if (prev) prev.innerHTML = `<img src="${url}" alt="">`;
+      toast('图片已压缩并载入（约 ' + Math.round(url.length / 1024) + 'KB）');
+    });
+  }
 });
 
 /* ───────── 秒级心跳 ───────── */
