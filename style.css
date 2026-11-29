@@ -379,3 +379,41 @@ body[data-theme=green] .tag.elite,body[data-theme=green] .tag.up{color:#7ee2a8;b
 @media (prefers-reduced-motion:reduce){
   .ach-pop,.ok-card,.ok-glow,.ok-mark .ok-c,.ok-mark .ok-t,.ok-title,.ok-sub{animation-duration:.01ms !important;animation-delay:0ms !important}
 }
+
+/* ───── v0.04：成就稀有度 / 成就点数 / 图片图标 / 更新日志 ───── */
+.ach-head{display:flex;justify-content:space-between;font-size:.72rem;color:var(--dim);margin-bottom:5px}
+.ach-top{display:flex;gap:10px;margin-bottom:10px}
+.ach-pt,.ach-cnt{flex:1;border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:9px 11px}
+.ach-pt b{font-size:1.15rem;color:var(--gold)}
+.ach-cnt b{font-size:1.15rem}
+.ach-pt span,.ach-cnt span{display:block;font-size:.65rem;color:var(--faint);margin-top:1px}
+.ach-grp{margin-bottom:12px}
+.ach-grp-t{font-size:.7rem;letter-spacing:.1em;margin:2px 0 6px;font-weight:600}
+.ach-card.r-common.on{border-color:#3b4653}
+.ach-card.r-rare.on{border-color:#1f6feb;box-shadow:0 0 0 1px rgba(88,166,255,.16) inset}
+.ach-card.r-epic.on{border-color:#8957e5;box-shadow:0 0 0 1px rgba(188,140,255,.18) inset}
+.ach-card.r-legend.on{border-color:var(--gold);box-shadow:0 0 0 1px rgba(232,180,74,.24) inset}
+.ach-card.r-rare.on::after{background:radial-gradient(120px 60px at 12% 0%,rgba(88,166,255,.18),transparent 70%)}
+.ach-card.r-epic.on::after{background:radial-gradient(120px 60px at 12% 0%,rgba(188,140,255,.18),transparent 70%)}
+.ach-pt-badge{margin-left:6px;font-size:.6rem;font-weight:600;color:var(--gold);border:1px solid var(--gold-dim);border-radius:20px;padding:0 5px;vertical-align:1px}
+.ach-r{font-size:.6rem;margin-left:6px;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.9}
+.ach-pop.r-rare{border-color:#1f6feb}
+.ach-pop.r-epic{border-color:#8957e5}
+.ach-pop.r-legend{border-color:var(--gold)}
+
+/* 图片图标 */
+.p-ico-img{width:20px;height:20px;border-radius:5px;object-fit:cover;vertical-align:-5px;margin-right:5px;border:1px solid var(--line);background:var(--panel2)}
+.imgpick{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+.imgpick-prev{width:52px;height:52px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
+.imgpick-prev img{width:100%;height:100%;object-fit:cover}
+.imgpick-prev span{font-size:.62rem;color:var(--faint)}
+
+/* 更新日志 */
+.log-list{max-height:56vh;overflow-y:auto}
+.log-entry{border-left:2px solid var(--gold-dim);padding:0 0 14px 12px;margin-left:4px}
+.log-entry:last-child{padding-bottom:2px}
+.log-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.log-head b{color:var(--gold);font-size:.85rem}
+.log-head span{font-size:.7rem;color:var(--dim)}
+.log-entry ul{margin:0;padding-left:16px}
+.log-entry li{font-size:.75rem;color:var(--dim);line-height:1.75}
