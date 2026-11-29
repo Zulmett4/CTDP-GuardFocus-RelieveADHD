@@ -285,14 +285,21 @@ async function oneClickConnect() {
   syncCfg.pat = pat; // 仅内存中试用，验证通过才落盘
   setSyncStatus('busy', '连接中…');
   try {
-    // 1. 验令牌 + 自动识别账号
+    // 1. 识别账号：/user 仅在令牌具备该权限时可用，失败不致命，改由仓库探测兜底
+    let login = null, permDenied = false;
     const u = await gh('/user');
-    if (u.status === 401) throw new Error('令牌无效或已过期（401），请重新生成');
-    if (u.status === 403) throw new Error('令牌被拒绝（403），检查权限是否含 Contents 读写');
-    if (!u.ok) throw new Error('鉴权失败 HTTP ' + u.status);
-    const me = await u.json();
-    if (!me.login) throw new Error('无法识别账号');
-    syncCfg.owner = me.login;
+    if (u.ok) {
+      const me = await u.json();
+      login = me.login || null;
+    } else if (u.status === 401) {
+      permDenied = true; // 令牌可能只授权了单仓，稍后由仓库探测判定
+    }
+    if (!login) {
+      const manualOwner = ($('#set-owner')?.value || '').trim();
+      login = manualOwner || syncCfg.owner || DATA_REPO.owner;
+    }
+    if (!login) throw new Error('无法识别账号，请在「高级」里填写你的 GitHub 用户名');
+    syncCfg.owner = login;
     // 2. 定位数据仓（可手动覆盖）
     const wantRepo = ($('#set-repo1')?.value || '').trim();
     syncCfg.repo = wantRepo || syncCfg.repo || DATA_REPO.repo;
@@ -303,6 +310,10 @@ async function oneClickConnect() {
         body: JSON.stringify({ name: syncCfg.repo, private: true, description: 'CTDP 作战台数据仓（自动创建）', auto_init: true }),
       });
       if (!cr.ok) throw new Error(`数据仓 ${syncCfg.repo} 不存在，且令牌无权自动创建。请手动新建同名私有仓库，或给令牌加 Administration 权限`);
+    } else if (rr.status === 401 || rr.status === 403) {
+      throw new Error(permDenied
+        ? '令牌无效、已过期，或没有该数据仓的 Contents 权限'
+        : '令牌无权限访问该数据仓（HTTP ' + rr.status + '），请检查 Contents: Read and write');
     } else if (!rr.ok) {
       throw new Error('读取数据仓失败 HTTP ' + rr.status);
     }
@@ -1393,7 +1404,7 @@ const CHANGELOG = [
   { v: 'v0.01', d: '初版 · 界面原型', items: ['CTDP 核心：专注链 / 神圣座位 / 预约辅助链 / 下必为例', 'RSIP 核心：国策库与国策树、每日结算、递归熄灭', '本地存储 + GitHub 私有仓同步', '部署为 PWA，可添加到主屏幕'] },
   { v: 'v0.02', d: '稳定性与视觉', items: ['违规判定弹窗程序级锁死，不可绕过', '崩塌总结弹窗、判例库页面', '三三制编制与六兵种', '应用图标重做（多尺寸）', '同步超时与自动重试、离线壳缓存修复'] },
   { v: 'v0.03', d: '通用化改版', items: ['去除特定人群设定，转为通用工具', '15 条概念批注（? 点开即解释）', '5 页问答式新手引导，可"下次不再提醒"', '界面图标统一为开源图标集', '设置页折叠分区、4 个标准国策包', '链长增长曲线、双主题、断裂抖动与震动', '底部中央大按钮：一键快速开始'] },
-  { v: 'v0.05', d: '本次更新', items: ['全屏翻页钟（Fliqlo 风格），防止注意力涣散', '新增 碧绿 / 暖橙 / 古董白 / 天蓝 四套主题', '国策失效时抖动 + 震动 + 警示动画', '旧口径数据锁定：升级前的历史记录不重排', '图片图标总量 200KB 上限拦截', '隐藏调试面板（连点 Logo 6 次，仅当次有效）', '仓库更名为 CTDP-GuardFocus-RelieveADHD，README 重写'] },
+  { v: 'v0.05', d: '本次更新', items: ['一键接入云同步：粘贴一次令牌即自动识别账号、定位/创建数据仓并完成首同步', '全屏翻页钟（Fliqlo 风格），防止注意力涣散', '新增 碧绿 / 暖橙 / 古董白 / 天蓝 四套主题', '国策失效时抖动 + 震动 + 警示动画', '旧口径数据锁定：升级前的历史记录不重排', '图片图标总量 200KB 上限拦截', '隐藏调试面板（连点 Logo 6 次，仅当次有效）', '仓库更名为 CTDP-GuardFocus-RelieveADHD，README 重写'] },
   { v: 'v0.04', d: '统一时钟与成就', items: ['加策改为窗口制：默认 07:30 / 23:00 刷新，时刻可自改', '结算日界线与加策刷新统一为同一条时钟', '成就系统：20 个成就、成就点数、四档稀有度、解锁提示', '结算完成动画（对勾描边）', '国策图标：自动匹配 emoji + 可上传自定义小图', '新增更新日志（本页）'] },
 ];
 function changelogPanel() {
