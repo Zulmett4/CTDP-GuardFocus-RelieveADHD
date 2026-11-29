@@ -418,6 +418,18 @@ body[data-theme=green] .tag.elite,body[data-theme=green] .tag.up{color:#7ee2a8;b
 .log-entry ul{margin:0;padding-left:16px}
 .log-entry li{font-size:.75rem;color:var(--dim);line-height:1.75}
 
+/* ── 一键接入云同步 ── */
+.sync-hero{border:1px solid var(--line);border-radius:12px;padding:13px;background:var(--panel2)}
+.sync-hero.on{border-color:var(--gold-dim);background:linear-gradient(160deg,rgba(232,180,74,.10),var(--panel2))}
+.sync-hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.sync-hd b{font-size:.9rem}
+.sync-pill{font-size:.66rem;padding:2px 8px;border-radius:20px;border:1px solid var(--line);color:var(--dim);white-space:nowrap;flex-shrink:0}
+.sync-pill.ok{color:var(--green);border-color:var(--green-dim);background:rgba(63,185,80,.10)}
+.sync-pill.busy{color:var(--gold);border-color:var(--gold-dim);background:rgba(232,180,74,.10)}
+.sync-pill.err{color:var(--red);border-color:var(--red-dim);background:rgba(248,81,73,.10)}
+.sync-kv{display:flex;justify-content:space-between;gap:10px;font-size:.74rem;color:var(--dim);padding:6px 0 2px;border-top:1px dashed var(--line)}
+.sync-kv b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+
  /* ───── v0.05：主题扩展 / 全屏翻页钟 / 调试面板 ───── */
 /* 主题色板按钮（6 套） */
 .theme-sw{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);
