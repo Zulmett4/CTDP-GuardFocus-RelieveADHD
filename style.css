@@ -417,3 +417,90 @@ body[data-theme=green] .tag.elite,body[data-theme=green] .tag.up{color:#7ee2a8;b
 .log-head span{font-size:.7rem;color:var(--dim)}
 .log-entry ul{margin:0;padding-left:16px}
 .log-entry li{font-size:.75rem;color:var(--dim);line-height:1.75}
+
+ /* ───── v0.05：主题扩展 / 全屏翻页钟 / 调试面板 ───── */
+/* 主题色板按钮（6 套） */
+.theme-sw{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);
+ font-size:.74rem;background:var(--panel2);transition:.15s}
+.theme-sw.on{border-color:var(--gold);box-shadow:0 0 0 1px rgba(232,180,74,.16) inset}
+.theme-sw.t-gold i{background:linear-gradient(135deg,#E8B44A,#8a6a2a)}
+.theme-sw.t-green i{background:linear-gradient(135deg,#3FB950,#1d4a27)}
+.theme-sw.t-emerald i{background:linear-gradient(135deg,#2DD4A7,#0C5C4A)}
+.theme-sw.t-orange i{background:linear-gradient(135deg,#F0913A,#7A3A0A)}
+.theme-sw.t-cream i{background:linear-gradient(135deg,#F3EDE1,#B57A2E)}
+.theme-sw.t-sky i{background:linear-gradient(135deg,#5BB8F5,#124B6E)}
+.theme-row{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+
+/* 碧绿 */
+body[data-theme=emerald]{--gold:#2DD4A7;--gold-dim:#0C5C4A;
+ background-image:radial-gradient(ellipse 80% 50% at 50% -10%, rgba(45,212,167,.09), transparent)}
+body[data-theme=emerald] #fab{background:linear-gradient(150deg,#2DD4A7,#0C5C4A);box-shadow:0 6px 22px rgba(0,0,0,.5),0 0 0 5px rgba(45,212,167,.12)}
+body[data-theme=emerald] #fab svg{stroke:#04150F}
+body[data-theme=emerald] .btn.primary{color:#04150F}
+/* 暖橙 */
+body[data-theme=orange]{--gold:#F0913A;--gold-dim:#7A3A0A;--bg:#120E0A;--panel:#1A1410;--panel2:#221913;--line:#3A2A1E;
+ background-image:radial-gradient(ellipse 80% 50% at 50% -10%, rgba(240,145,58,.10), transparent)}
+/* 天蓝 */
+body[data-theme=sky]{--gold:#5BB8F5;--gold-dim:#124B6E;--bg:#080F16;--panel:#0F1822;--panel2:#15212D;--line:#22364A;
+ background-image:radial-gradient(ellipse 80% 50% at 50% -10%, rgba(91,184,245,.10), transparent)}
+body[data-theme=sky] #fab{background:linear-gradient(150deg,#5BB8F5,#124B6E);box-shadow:0 6px 22px rgba(0,0,0,.5),0 0 0 5px rgba(91,184,245,.12)}
+body[data-theme=sky] #fab svg{stroke:#04121C}
+body[data-theme=sky] .btn.primary{color:#04121C}
+/* 古董白（浅色） */
+body[data-theme=cream]{--bg:#F4EEE4;--panel:#FFFCF5;--panel2:#FBF5EA;--line:#D9CDBB;
+ --text:#23201C;--dim:#6E6459;--faint:#9A8F82;--gold:#A9741F;--gold-dim:#E2CB9F;
+ --green:#2C7A45;--green-dim:#C7E2CF;--red:#B4322B;--red-dim:#F0D2CE;--blue:#1F63B0;--purple:#6E4BB0;
+ background-image:radial-gradient(ellipse 80% 50% at 50% -10%, rgba(169,116,31,.08), transparent)}
+body[data-theme=cream] #fab{background:linear-gradient(150deg,#C9901F,#7A5410);box-shadow:0 8px 22px rgba(90,70,30,.28),0 0 0 5px rgba(169,116,31,.14)}
+body[data-theme=cream] #fab svg{stroke:#FFF8E8}
+body[data-theme=cream] .btn.primary{color:#FFF8E8}
+body[data-theme=cream] .ach-pop{background:linear-gradient(150deg,#FFFDF7,#F6EFE2);border-color:#D9C08A}
+body[data-theme=cream] .ok-card{background:linear-gradient(160deg,#FFFDF7,#F3EADA);border-color:#E4D6BE;box-shadow:0 24px 60px rgba(120,100,70,.25)}
+body[data-theme=cream] .okpop{background:rgba(244,238,228,.72)}
+body[data-theme=cream] .ach-ico{background:#F6EFE2;border-color:#E4D6BE}
+body[data-theme=cream] .flip-card{background:linear-gradient(180deg,#2B2620,#1B1713)}
+body[data-theme=cream] nav{background:rgba(255,252,245,.92)}
+
+/* ── 全屏翻页钟（Fliqlo 风格） ── */
+#flip{position:fixed;inset:0;z-index:80;display:none;flex-direction:column;align-items:center;justify-content:center;
+ background:#0A0A0B;color:#EDEDED;overflow:hidden;user-select:none}
+#flip.on{display:flex}
+#flip .flip-meta{position:absolute;top:30px;left:0;right:0;text-align:center;font-size:.8rem;letter-spacing:.28em;color:#6B6B6F;text-transform:uppercase}
+#flip .flip-target{position:absolute;bottom:34px;left:0;right:0;text-align:center;font-size:.86rem;color:#7A7A80}
+#flip .flip-clock{display:flex;align-items:center;gap:min(2vw,22px);transform:scale(1)}
+#flip .flip-colon{font-size:min(11vw,120px);color:#5A5A60;font-weight:300;line-height:1;transform:translateY(-4%)}
+.flip-card{position:relative;width:min(20vw,190px);height:min(28vw,268px);border-radius:min(1.6vw,14px);
+ background:linear-gradient(180deg,#2A2A2E,#17171A);box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.05) inset;
+ font-variant-numeric:tabular-nums}
+.flip-card .fc-half{position:absolute;left:0;right:0;height:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;
+ font-size:min(28vw,268px);font-weight:600;line-height:1;color:#F2F2F4}
+.flip-card .fc-top{top:0;border-radius:min(1.6vw,14px) min(1.6vw,14px) 0 0;background:linear-gradient(180deg,#313136,#26262A);
+ align-items:flex-end;padding-bottom:.06em;border-bottom:1px solid rgba(0,0,0,.55)}
+.flip-card .fc-bottom{bottom:0;border-radius:0 0 min(1.6vw,14px) min(1.6vw,14px);background:linear-gradient(180deg,#1D1D21,#141417);
+ align-items:flex-start;padding-top:.06em}
+.flip-card .fc-flap{position:absolute;left:0;right:0;height:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;
+ font-size:min(28vw,268px);font-weight:600;line-height:1;color:#F2F2F4;backface-visibility:hidden}
+.flip-card .fc-flap-top{top:0;transform-origin:bottom center;border-radius:min(1.6vw,14px) min(1.6vw,14px) 0 0;
+ background:linear-gradient(180deg,#313136,#26262A);align-items:flex-end;padding-bottom:.06em;border-bottom:1px solid rgba(0,0,0,.5)}
+.flip-card .fc-flap-bottom{bottom:0;transform-origin:top center;border-radius:0 0 min(1.6vw,14px) min(1.6vw,14px);
+ background:linear-gradient(180deg,#1D1D21,#141417);align-items:flex-start;padding-top:.06em;transform:rotateX(90deg)}
+@keyframes flapDown{from{transform:rotateX(0)}to{transform:rotateX(-90deg)}}
+@keyframes flapUp{from{transform:rotateX(90deg)}to{transform:rotateX(0)}}
+.flip-card.flipping .fc-flap-top{animation:flapDown .22s ease-in forwards}
+.flip-card.flipping .fc-flap-bottom{animation:flapUp .22s ease-out .22s forwards}
+#flip .flip-exit{position:absolute;top:22px;right:22px;width:38px;height:38px;border-radius:50%;
+ border:1px solid #2E2E33;color:#7A7A80;display:flex;align-items:center;justify-content:center;font-size:1rem}
+#flip .flip-remain{position:absolute;bottom:78px;left:0;right:0;text-align:center;font-size:.74rem;color:#5F5F66;letter-spacing:.12em}
+@media (max-aspect-ratio:1/1){
+ .flip-card{width:38vw;height:52vw}
+ .flip-card .fc-half,.flip-card .fc-flap{font-size:52vw}
+ #flip .flip-colon{font-size:26vw}
+}
+
+/* ── 调试面板（隐藏入口） ── */
+#devbadge{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;font-size:.6rem;letter-spacing:.18em;
+ padding:3px 9px;border-radius:20px;border:1px solid #6B3FA0;color:#D6BBF5;background:rgba(60,30,90,.75);display:none}
+#devbadge.on{display:block}
+.dev-wrap{font-size:.8rem}
+.dev-note{border:1px dashed #6B3FA0;border-radius:9px;padding:9px 11px;color:#C9A8EE;background:rgba(90,50,140,.10);margin-bottom:10px;line-height:1.7}
+.dev-grid{display:grid;gap:8px}

@@ -15,13 +15,19 @@ const nowISO = () => new Date().toISOString();
 
 const LS_STATE = 'ctdp-state-v1';
 const LS_SYNC = 'ctdp-sync-v1';
-const APP_VERSION = 'v0.04';
+const APP_VERSION = 'v0.05';
 const DATA_REPO = { owner: 'Zulmett4', repo: 'ctdp-data', path: 'data.json' };
 const repoOwner = () => syncCfg.owner || DATA_REPO.owner;
 const repoName = () => syncCfg.repo || DATA_REPO.repo;
 const HABIT_DAYS = 66; // 内化进度参考：习惯形成平均约66天
 
 /* 结算日界线与加策刷新①统一：同一条时钟 */
+/* 旧口径兼容：升级前（4:00 换日）产生的历史记录不重排，原样锁定；新记录才走统一时钟 */
+const LEGACY_BOUNDARY_HOUR = 4;
+function dayStrLegacy(d = new Date()) {
+  const t = new Date(d.getTime() - LEGACY_BOUNDARY_HOUR * 3600e3);
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+}
 function dayStartMin() {
   const a = hmMin(state?.settings?.addWin1 ?? '07:30');
   if (a >= 0) return a;
@@ -128,6 +134,7 @@ function defaultState() {
       collapses: [],// {date,names:[],count}
       ach: {},      // 成就 id -> 解锁时间
       addLog: {},   // 加策窗口 id -> 已加入的 refId
+      clock: null,  // {unifiedAt, legacyBoundary} 旧口径兼容标记
     },
   };
 }
@@ -150,6 +157,10 @@ try {
   if (!Object.keys(state.rsip.addLog).length) {
     const legacy = state.rsip.days?.[dayStr()]?.added;
     if (legacy) state.rsip.addLog[addCycle().id] = legacy;
+  }
+  // 统一时钟上线：标记一次，历史日键按旧口径原样锁定（不重排、不合并）
+  if (!state.rsip.clock) {
+    state.rsip.clock = { unifiedAt: nowISO(), legacyBoundary: LEGACY_BOUNDARY_HOUR, boundary: state.settings.addWin1 || '07:30', dates: Object.keys(state.rsip.days || {}).slice() };
   }
 })();
 
@@ -758,6 +769,7 @@ function addToTree(kind, refId, parentId) {
 function policyForm(id) {
   const p = id ? policyById(id) : null;
   pfImgBuf = p?.iconImg || null;
+  editingPid = id || null;
   openModal(`
     <h2>${p ? '编辑国策' : '设计新国策'}</h2>
     <div class="m-sub">好国策 = 具体动作 + 明确触发 + 低维护成本。优先"被动/半被动"，避免空泛指标。</div>
@@ -772,7 +784,7 @@ function policyForm(id) {
         <div class="imgpick-prev" id="pf-img-prev">${p?.iconImg ? `<img src="${p.iconImg}" alt="">` : '<span>96px</span>'}</div>
         <div style="flex:1;min-width:0">
           <input type="file" id="pf-img" accept="image/*" style="font-size:.74rem">
-          <div class="muted small" style="margin-top:4px">自动压缩成 96×96（约 3–8KB）存进同步数据；图片多了会变大，日常用 emoji 就够。</div>
+          <div class="muted small" style="margin-top:4px">自动压缩成 96×96（约 3–8KB）存进同步数据；图片总量上限 200KB，当前已用 ${Math.round(iconBytesUsed(id || null) / 1024)}KB。日常用 emoji 就够。</div>
         </div>
       </div>
       <button class="btn ghost sm" data-action="pf-img-clear" type="button">清除图片，用 emoji</button>
@@ -794,6 +806,9 @@ function policySave(id) {
   const name = $('#pf-name').value.trim(), rule = $('#pf-rule').value.trim();
   if (!name || !rule) { toast('名称和规则原文必填'); return; }
   const data = { name, rule, type: $('#pf-type').value, trigger: $('#pf-trigger').value.trim(), upgradeable: $('#pf-up').checked, icon: ($('#pf-icon')?.value || '').trim(), iconImg: pfImgBuf || '' };
+  if (data.iconImg && !canAcceptIcon(data.iconImg.length, id || null)) {
+    toast('图片图标总量超过 200KB 上限，保存被拒绝'); return;
+  }
   if (id) Object.assign(policyById(id), data);
   else state.rsip.policies.push({ id: uid(), ...data, upgrades: 0, totalDays: 0, createdAt: dayStr() });
   closeModal(); touch();
@@ -1146,10 +1161,19 @@ function policyIcon(p) {
   return DEFAULT_POLICY_ICON[p.type] || '📌';
 }
 /* 自定义图片图标优先，emoji 作为默认与兜底 */
+const ICON_BUDGET = 200 * 1024; // 全部图片图标总量上限 200KB（字符数近似字节）
+function iconBytesUsed(excludeId) {
+  return state.rsip.policies.reduce((a, p) => a + (p.id === excludeId ? 0 : (p.iconImg || '').length), 0);
+}
+function iconBudgetLeft(excludeId) { return ICON_BUDGET - iconBytesUsed(excludeId); }
+function canAcceptIcon(len, excludeId) {
+  return len + iconBytesUsed(excludeId) <= ICON_BUDGET;
+}
 function policyGlyph(p) {
   return (p && p.iconImg) ? `<img class="p-ico-img" src="${p.iconImg}" alt="">` : `<span class="p-ico">${policyIcon(p)}</span>`;
 }
 let pfImgBuf; // 当前编辑表单里的图片 dataURL（undefined=未改）
+let editingPid = null; // 当前正在编辑的国策 id（用于容量核算时排除自身）
 function shrinkImage(file, cb) {
   const fr = new FileReader();
   fr.onload = () => {
@@ -1309,7 +1333,8 @@ const CHANGELOG = [
   { v: 'v0.01', d: '初版 · 界面原型', items: ['CTDP 核心：专注链 / 神圣座位 / 预约辅助链 / 下必为例', 'RSIP 核心：国策库与国策树、每日结算、递归熄灭', '本地存储 + GitHub 私有仓同步', '部署为 PWA，可添加到主屏幕'] },
   { v: 'v0.02', d: '稳定性与视觉', items: ['违规判定弹窗程序级锁死，不可绕过', '崩塌总结弹窗、判例库页面', '三三制编制与六兵种', '应用图标重做（多尺寸）', '同步超时与自动重试、离线壳缓存修复'] },
   { v: 'v0.03', d: '通用化改版', items: ['去除特定人群设定，转为通用工具', '15 条概念批注（? 点开即解释）', '5 页问答式新手引导，可"下次不再提醒"', '界面图标统一为开源图标集', '设置页折叠分区、4 个标准国策包', '链长增长曲线、双主题、断裂抖动与震动', '底部中央大按钮：一键快速开始'] },
-  { v: 'v0.04', d: '本次更新', items: ['加策改为窗口制：默认 07:30 / 23:00 刷新，时刻可自改', '结算日界线与加策刷新统一为同一条时钟', '成就系统：20 个成就、成就点数、四档稀有度、解锁提示', '结算完成动画（对勾描边）', '国策图标：自动匹配 emoji + 可上传自定义小图', '新增更新日志（本页）'] },
+  { v: 'v0.05', d: '本次更新', items: ['全屏翻页钟（Fliqlo 风格），防止注意力涣散', '新增 碧绿 / 暖橙 / 古董白 / 天蓝 四套主题', '国策失效时抖动 + 震动 + 警示动画', '旧口径数据锁定：升级前的历史记录不重排', '图片图标总量 200KB 上限拦截', '隐藏调试面板（连点 Logo 6 次，仅当次有效）', '仓库更名为 CTDP-GuardFocus-RelieveADHD，README 重写'] },
+  { v: 'v0.04', d: '统一时钟与成就', items: ['加策改为窗口制：默认 07:30 / 23:00 刷新，时刻可自改', '结算日界线与加策刷新统一为同一条时钟', '成就系统：20 个成就、成就点数、四档稀有度、解锁提示', '结算完成动画（对勾描边）', '国策图标：自动匹配 emoji + 可上传自定义小图', '新增更新日志（本页）'] },
 ];
 function changelogPanel() {
   openModal(`<div class="modal-head"><h2>${icon('scroll')} 更新日志</h2><button class="modal-x" data-action="close-modal">✕</button></div>
@@ -1321,6 +1346,166 @@ function changelogPanel() {
       </div>`).join('')}
     </div>
     <div class="muted small" style="text-align:center;margin-top:10px">后续每个版本都会在这里追加一条。</div>`);
+}
+
+/* ───────── 全屏翻页钟（Fliqlo 风格） ───────── */
+let flipTimer = null, flipWake = null, flipMode = 'session';
+function flipTargetMs() {
+  const s = state.ctdp.session, r = state.ctdp.reserve;
+  if (s) {
+    const left = s.startTs + s.minutes * 60e3 - Date.now();
+    const c = chainById(s.chainId);
+    return { ms: left, kind: 'session', title: s.kind === 'scout' ? '侦查任务' : '神圣座位 · 专注中', sub: `${esc(c?.name || '')} · 目标 #${(c?.nodes.length || 0) + 1} · ${esc(s.task || c?.task || '')}` };
+  }
+  if (r) {
+    return { ms: r.deadlineTs - Date.now(), kind: 'reserve', title: '预约倒计时', sub: '时间到就坐上神圣座位，否则触发下必为例' };
+  }
+  return null;
+}
+function flipDigitsOf(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  return h > 0 ? [pad(h), pad(m), pad(s)] : [pad(m), pad(s)];
+}
+function openFlip() {
+  const t = flipTargetMs();
+  if (!t) { toast('当前没有进行中的倒计时'); return; }
+  const el = $('#flip');
+  el.innerHTML = `<div class="flip-meta">CTDP · GUARD FOCUS</div>
+    <button class="flip-exit" data-action="flip-close" aria-label="退出全屏">✕</button>
+    <div class="flip-clock" id="flipClock"></div>
+    <div class="flip-remain" id="flipRemain"></div>
+    <div class="flip-target" id="flipTarget">${t.sub}</div>`;
+  el.classList.add('on');
+  flipMode = t.kind;
+  buildFlipCards();
+  flipTick();
+  clearInterval(flipTimer);
+  flipTimer = setInterval(flipTick, 250);
+  try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch {}
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => flipWake = l).catch(() => {}); } catch {}
+}
+function closeFlip() {
+  const el = $('#flip');
+  if (!el) return;
+  el.classList.remove('on'); el.innerHTML = '';
+  clearInterval(flipTimer); flipTimer = null;
+  try { flipWake && flipWake.release(); } catch {}
+  flipWake = null;
+  try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {}
+}
+function buildFlipCards() {
+  const groups = flipDigitsOf(flipTargetMs()?.ms || 0);
+  const html = groups.map((g, gi) => `${gi ? '<div class="flip-colon">:</div>' : ''}${g.split('').map(() => `
+    <div class="flip-card" data-d="0"><div class="fc-half fc-top">0</div><div class="fc-half fc-bottom">0</div></div>`).join('')}`).join('');
+  $('#flipClock').innerHTML = html;
+}
+function flipTick() {
+  const t = flipTargetMs();
+  if (!t) { closeFlip(); toast('倒计时已结束'); return; }
+  const clock = $('#flipClock');
+  if (!clock) return;
+  const ms = Math.max(0, t.ms);
+  const groups = flipDigitsOf(ms);
+  const curLen = clock.querySelectorAll('.flip-card').length;
+  if (curLen !== groups.join('').length) { buildFlipCards(); }
+  const cards = clock.querySelectorAll('.flip-card');
+  let idx = 0;
+  for (const g of groups) for (const ch of g.split('')) { setFlipDigit(cards[idx++], ch); }
+  const remain = $('#flipRemain');
+  if (remain) remain.textContent = ms <= 0 ? 'TIME UP' : `剩余 ${Math.floor(ms / 60000)} 分 ${Math.floor((ms % 60000) / 1000)} 秒`;
+  const tgt = $('#flipTarget');
+  if (tgt) tgt.textContent = t.sub;
+}
+function setFlipDigit(card, d) {
+  if (!card) return;
+  const old = card.dataset.d || '0';
+  if (old === d) return;
+  card.dataset.d = d;
+  const top = card.querySelector('.fc-top'), bot = card.querySelector('.fc-bottom');
+  card.classList.remove('flipping');
+  top.textContent = d;
+  void card.offsetWidth;
+  card.innerHTML = `<div class="fc-half fc-top">${d}</div><div class="fc-half fc-bottom">${old}</div>
+    <div class="fc-flap fc-flap-top">${old}</div><div class="fc-flap fc-flap-bottom">${d}</div>`;
+  card.classList.add('flipping');
+  setTimeout(() => {
+    if (card.dataset.d !== d) return;
+    card.classList.remove('flipping');
+    card.innerHTML = `<div class="fc-half fc-top">${d}</div><div class="fc-half fc-bottom">${d}</div>`;
+  }, 470);
+}
+
+/* ───────── 调试面板（隐藏入口 · 仅本次会话有效） ───────── */
+let devOn = false, logoTaps = [], devBusy = false;
+function registerLogoTap() {
+  const now = Date.now();
+  logoTaps = logoTaps.filter(t => now - t < 2600).concat(now);
+  if (logoTaps.length >= 6) { logoTaps = []; toggleDev(); }
+}
+function toggleDev() {
+  devOn = !devOn;
+  const b = $('#devbadge'); if (b) b.classList.toggle('on', devOn);
+  toast(devOn ? '调试面板已开启（仅本次会话）' : '调试面板已关闭');
+  if (devOn) devPanel();
+}
+function devPanel() {
+  if (!devOn) return;
+  const testMode = !!state.debug?.test;
+  const size = (localStorage.getItem(LS_STATE) || '').length;
+  openModal(`<div class="modal-head"><h2>${icon('help')} 调试面板</h2><button class="modal-x" data-action="close-modal">✕</button></div>
+    <div class="dev-wrap">
+      <div class="dev-note">仅开发测试用，<b>刷新页面即失效</b>，普通用户无法触达。<br>${testMode ? '当前处于<b>测试数据模式</b>，页面顶部会有紫色标记。' : '当前为真实数据。'}<br>数据体积：${Math.round(size / 1024)}KB · 图片图标：${Math.round(iconBytesUsed(null) / 1024)}KB / 200KB</div>
+      <div class="dev-grid">
+        <button class="btn sm" data-action="dev-seed">生成测试数据（链/节点/国策/喜报）</button>
+        <button class="btn sm" data-action="dev-ach">解锁 3 个成就（预览提示卡）</button>
+        <button class="btn sm" data-action="dev-anim">预览结算成功动画</button>
+        <button class="btn sm" data-action="dev-shake">预览抖动 + 震动</button>
+        <button class="btn sm" data-action="dev-flip">预览全屏翻页钟（5 分钟）</button>
+        <button class="btn sm" data-action="dev-settle">跳到今日结算页</button>
+        <button class="btn red sm" data-action="dev-clear">清除测试数据（回到空状态）</button>
+      </div>
+      <div class="muted small" style="margin-top:10px;line-height:1.8">测试数据会参与成就与曲线计算，也会同步到云端。测完请点"清除测试数据"。</div>
+    </div>`);
+}
+function devSeed() {
+  if (devBusy) return;
+  devBusy = true;
+  const cid = uid();
+  const chain = { id: cid, name: '【测试】深度工作链', kind: 'elite', signal: '戴上耳机', minutes: 50, nodes: [], precedents: [], runs: [], best: 0 };
+  for (let i = 1; i <= 12; i++) chain.nodes.push({ n: i, date: dayStr(), minutes: 40, kind: 'focus', branch: BRANCHES[i % BRANCHES.length] });
+  chain.best = 12;
+  state.ctdp.chains.push(chain);
+  state.ctdp.aux.nodes.push({ n: 1, date: dayStr() }, { n: 2, date: dayStr() });
+  const d = dayStr();
+  state.rsip.days[d] = state.rsip.days[d] || {};
+  state.rsip.days[d].wins = [{ text: '【测试】完成了一整天', size: 3 }, { text: '【测试】按时起床', size: 1 }];
+  ['【测试】手机边界', '【测试】睡前不看屏'].forEach((n, i) => state.rsip.policies.push({ id: uid(), name: n, rule: '测试规则：' + i, type: i ? 'semi' : 'passive', trigger: '测试触发', upgradeable: false, upgrades: 0, totalDays: i ? 3 : 0, createdAt: dayStr() }));
+  state.rsip.tree.push({ id: uid(), kind: 'policy', refId: state.rsip.policies[state.rsip.policies.length - 1].id, parentId: null, addedDate: d, litDays: 2, darkMembers: [] });
+  state.debug = { test: true, at: nowISO() };
+  devBusy = false;
+  touch();
+  toast('测试数据已生成');
+  setTimeout(() => showSuccess('测试数据就绪', '链 12 节点 · 2 国策 · 2 喜报'), 60);
+}
+function devClear() {
+  const keepSettings = state.settings;
+  state.ctdp = defaultState().ctdp;
+  const fresh = defaultState().rsip;
+  fresh.clock = state.rsip.clock; // 保留旧口径标记
+  state.rsip = fresh;
+  state.settings = keepSettings;
+  state.debug = { test: false, at: nowISO() };
+  touch();
+  toast('测试数据已清除');
+}
+function devUnlockAch() {
+  const got = achState();
+  const locked = ACH.filter(a => !got[a.id]).slice(0, 3);
+  if (!locked.length) { toast('已无未解锁成就'); return; }
+  locked.forEach(a => { got[a.id] = nowISO(); });
+  pushAch(locked);
+  touch();
 }
 
 /* ───────── 视图 ───────── */
@@ -1351,6 +1536,7 @@ function viewToday() {
   const topWin = wins.slice().sort((a, b) => b.size - a.size)[0];
   const streak = (() => { let s = 0, dd = d; if (!state.rsip.days[dd]?.settled) dd = addDays(dd, -1); while (state.rsip.days[dd]?.settled) { s++; dd = addDays(dd, -1); } return s; })();
   let banner = '';
+  if (state.debug?.test) banner += `<div class="notice" style="border-color:#6B3FA0;background:rgba(90,50,140,.14);color:#D6BBF5">⚠ 测试数据模式：当前数据由调试入口生成，测完请在调试面板点「清除测试数据」。</div>`;
   const r = state.ctdp.reserve, s = state.ctdp.session;
   if (r) {
     const left = r.deadlineTs - Date.now();
@@ -1358,6 +1544,7 @@ function viewToday() {
       <div class="muted small">${left <= 0 ? '⚠ 预约到期——立即坐上神圣座位！' : '预约倒计时 · 到点必须启动主任务'}</div>
       <div class="count-time num" data-countdown="reserve">${fmtClock(left)}</div>
       <div class="btn-row" style="margin-top:8px">
+        <button class="btn ghost sm" data-action="flip-open">⛶ 全屏</button>
         ${elite ? `<button class="btn primary sm" data-action="start-focus" data-id="${elite.id}">启动精锐链</button>` : ''}
         <button class="btn sm" data-action="goto-focus">选择专注链</button>
         ${left <= 0 ? '<button class="btn red sm" data-action="reserve-ruling">违规判定</button>' : ''}
@@ -1409,6 +1596,7 @@ function viewFocus() {
       <div class="muted small">${left <= 0 ? '⚠ 预约到期！立即触发神圣座位信号' : '辅助链预约 · 倒计时'}</div>
       <div class="count-time num" data-countdown="reserve">${fmtClock(left)}</div>
       <div class="progress"><i data-progress="reserve" style="width:${pct}%"></i></div>
+      <button class="btn ghost sm" data-action="flip-open" style="margin-top:8px">⛶ 全屏专注钟</button>
       ${left <= 0 ? '<button class="btn red block" data-action="reserve-ruling" style="margin-top:8px">超时了 · 进行下必为例判定</button>' : '<div class="muted small" style="margin-top:6px">在倒计时结束前启动任意主链任务，即为履约。</div>'}
     </div>`;
   }
@@ -1422,6 +1610,7 @@ function viewFocus() {
       <div class="muted small">${s.kind === 'scout' ? '侦查任务（放弃不受罚）' : '神圣座位 · 专注中'} — ${esc(c?.name || '')}</div>
       <div class="count-time num" data-countdown="session">${done ? '✓ 时间已满' : fmtClock(left)}</div>
       <div class="progress"><i data-progress="session" style="width:${pct}%"></i></div>
+      <div class="btn-row" style="margin:8px 0 6px"><button class="btn ghost sm" data-action="flip-open">⛶ 全屏专注钟（防分心）</button></div>
       <div class="muted small" style="margin:6px 0 10px">${esc(s.task || c?.task || '专注任务')} · 目标 #${(c?.nodes.length || 0) + 1}</div>
       ${s.kind !== 'scout' ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span class="muted small" style="flex-shrink:0">兵种 ${hint('branches')}</span><select id="session-branch" style="padding:5px 9px;font-size:.8rem">${BRANCHES.map(b => `<option ${s.branch === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>` : ''}
       <div class="btn-row">
@@ -1654,6 +1843,7 @@ function settleConfirm(date) {
   for (const u of units) results[u.pid] = settleMarks[u.pid] || 'ok';
   const fails = units.filter(u => results[u.pid] === 'fail');
   if (fails.length) {
+    shakeScreen(); vibrate();
     const names = fails.map(u => u.name);
     openModal(`
       <h2>宣判确认</h2>
@@ -1694,10 +1884,10 @@ function viewSettings() {
       </ol></details>
     </div></details>
     <details class="set-sec"><summary>${icon('palette')} 外观与提醒</summary><div class="sec-body">
-      <div class="set-row"><div class="s-label">主题色<small> gold 金 / green 绿</small></div></div>
+      <div class="set-row"><div class="s-label">主题色<small>6 套（点击即时生效）</small></div></div>
       <div class="theme-row" style="margin-bottom:12px">
-        <button class="theme-sw gold ${st.theme !== 'green' ? 'on' : ''}" data-action="theme-set" data-id="gold"><i></i>暗夜金</button>
-        <button class="theme-sw green ${st.theme === 'green' ? 'on' : ''}" data-action="theme-set" data-id="green"><i></i>松石绿</button>
+        ${[['gold', '暗夜金'], ['green', '松石绿'], ['emerald', '碧绿'], ['orange', '暖橙'], ['cream', '古董白'], ['sky', '天蓝']]
+          .map(([k, n]) => `<button class="theme-sw t-${k} ${(st.theme || 'gold') === k ? 'on' : ''}" data-action="theme-set" data-id="${k}"><i></i>${n}</button>`).join('')}
       </div>
       <div class="set-row"><div class="s-label">断裂抖动<small>链断裂/预约到期时屏幕抖动警示</small></div><button class="btn sm" data-action="toggle-shake">${st.shake !== false ? '已开启 ✓' : '已关闭'}</button></div>
       <div class="set-row"><div class="s-label">震动提示<small>需设备支持，移动端有效</small></div><button class="btn sm" data-action="toggle-vibrate">${st.vibrate ? '已开启 ✓' : '已关闭'}</button></div>
@@ -1715,6 +1905,7 @@ function viewSettings() {
       <div class="set-row"><div class="s-label">预约时延<small>打响指后必须启动的分钟数</small></div><input type="number" id="set-reserve" min="1" max="120" value="${st.reserveMin}"></div>
       <div class="set-row"><div class="s-label">侦查任务<small>低阻力启动（分钟）</small></div><input type="number" id="set-scout" min="1" max="30" value="${st.scoutMin}"></div>
       <div class="set-row"><div class="s-label">结算日界线<small>已与加策刷新①统一：每日 ${st.addWin1 || '07:30'} 换日（不再单独设置）</small></div><span class="tag passive">统一时钟</span></div>
+      ${state.rsip.clock ? `<div class="muted small" style="margin:6px 2px 0;line-height:1.7">旧口径兼容：升级前（凌晨 ${state.rsip.clock.legacyBoundary}:00 换日）的历史记录已按原日期锁定，未重排、未合并。</div>` : ''}
       <button class="btn block sm" data-action="settings-save" style="margin-top:10px">保存参数</button>
     </div></details>
     <details class="set-sec"><summary>${icon('book')} 数据与帮助</summary><div class="sec-body">
@@ -1736,6 +1927,12 @@ let modalLocked = false;
 function openModal(html, locked = false) { modalLocked = locked; $('#modal').innerHTML = html; $('#modal-mask').classList.add('show'); }
 function closeModal() { modalLocked = false; $('#modal-mask').classList.remove('show'); }
 $('#modal-mask').addEventListener('click', e => { if (e.target === e.currentTarget && !modalLocked) closeModal(); });
+
+/* 调试入口：连点左上角 Logo 6 次（2.6 秒内） */
+document.addEventListener('click', e => {
+  if (e.target.closest('.logo')) registerLogoTap();
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#flip')?.classList.contains('on')) closeFlip(); });
 
 document.addEventListener('click', e => {
   const tabBtn = e.target.closest('nav button[data-tab]');
@@ -1799,7 +1996,9 @@ document.addEventListener('click', e => {
       const names = [];
       extinguishNode(id, dayStr(), names);
       state.rsip.collapses.push({ date: dayStr(), names, count: names.length });
+      shakeScreen(); vibrate();
       closeModal(); toast(`${names.length} 个节点已熄灭，退回国策库`); touch();
+      showSuccess('国策失效', `${names.length} 个节点退回国策库 · 内化进度保留`, 'warn');
     },
     'upgrade': () => upgradeNode(id, parseInt(el.dataset.d)),
     'win-form': winForm,
@@ -1812,6 +2011,19 @@ document.addEventListener('click', e => {
     },
     'ach-panel': achPanel,
     'changelog': changelogPanel,
+    'flip-open': openFlip,
+    'flip-close': closeFlip,
+    'dev-seed': devSeed,
+    'dev-panel': () => { if (devOn) devPanel(); },    'dev-clear': devClear,
+    'dev-ach': devUnlockAch,
+    'dev-anim': () => { closeModal(); showSuccess('结算完成', '全员存活 · 判词已归档'); },
+    'dev-shake': () => { shakeScreen(); vibrate(); toast('抖动预览'); },
+    'dev-flip': () => {
+      closeModal();
+      state.ctdp.session = { chainId: state.ctdp.chains[0]?.id || uid(), startTs: Date.now() - 60e3, minutes: 6, kind: 'focus', task: '调试预览', branch: '突击' };
+      openFlip();
+    },
+    'dev-settle': () => { closeModal(); switchTab('review'); },
     'pf-img-clear': () => {
       pfImgBuf = null;
       const inp = $('#pf-img'); if (inp) inp.value = '';
@@ -1922,9 +2134,15 @@ document.addEventListener('change', e => {
     if (f.size > 8 * 1024 * 1024) { toast('图片太大，换一张小的'); e.target.value = ''; return; }
     shrinkImage(f, url => {
       if (!url) { toast('图片读取失败'); return; }
+      const cur = (pfImgBuf || '').length;
+      const used = iconBytesUsed(editingPid) - cur;
+      if (used + url.length > ICON_BUDGET) {
+        toast(`图片总容量将超出 200KB（当前已用 ${Math.round(used / 1024)}KB），请先清理其他国策的图片`);
+        return;
+      }
       pfImgBuf = url;
       const prev = $('#pf-img-prev'); if (prev) prev.innerHTML = `<img src="${url}" alt="">`;
-      toast('图片已压缩并载入（约 ' + Math.round(url.length / 1024) + 'KB）');
+      toast('图片已压缩并载入（约 ' + Math.round(url.length / 1024) + 'KB，总占用 ' + Math.round((used + url.length) / 1024) + '/200KB）');
     });
   }
 });
