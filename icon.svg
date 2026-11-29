@@ -1,11 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0B0F14"/>
-  <circle cx="256" cy="256" r="150" fill="none" stroke="#223041" stroke-width="14"/>
-  <path d="M256 106 a150 150 0 0 1 130 75" fill="none" stroke="#E8B44A" stroke-width="22" stroke-linecap="round"/>
-  <circle cx="256" cy="256" r="34" fill="#E8B44A"/>
-  <path d="M256 256 L256 160" stroke="#E6EDF3" stroke-width="16" stroke-linecap="round"/>
-  <path d="M256 256 L322 296" stroke="#E6EDF3" stroke-width="16" stroke-linecap="round"/>
-  <circle cx="146" cy="366" r="18" fill="#3FB950"/>
-  <circle cx="256" cy="404" r="18" fill="#3FB950"/>
-  <circle cx="366" cy="366" r="18" fill="#3FB950"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 应用图标：深色作战台 + 金色链环（链环图形来自 Lucide "link"，ISC 开源许可） -->
+  <rect width="512" height="512" rx="115" fill="#0B0F14"/>
+  <rect x="7" y="7" width="498" height="498" rx="109" fill="none" stroke="#E8B44A" stroke-opacity="0.28" stroke-width="4"/>
+  <g transform="translate(106 106) scale(12.5)" fill="none" stroke="#E8B44A" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+  </g>
+  <g fill="#E8B44A">
+    <rect x="196" y="404" width="22" height="22" rx="4" opacity="0.9"/>
+    <rect x="245" y="404" width="22" height="22" rx="4" opacity="0.55"/>
+    <rect x="294" y="404" width="22" height="22" rx="4" opacity="0.25"/>
+  </g>
 </svg>

@@ -204,3 +204,20 @@ details.help summary{cursor:pointer;color:var(--blue);font-size:.78rem}
 details.help ol{padding:8px 0 4px 20px}
 details.help li{margin-bottom:5px}
 code{background:var(--panel2);padding:1px 6px;border-radius:4px;font-size:.76rem;color:var(--gold)}
+
+/* ── 三三制编制 ── */
+.formation{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+.fm{margin-left:5px;padding-left:11px;border-left:1px solid var(--line)}
+.formation>.fm{margin-left:0;padding-left:0;border-left:none}
+.fm-head{display:flex;align-items:center;gap:7px;font-size:.78rem;padding:2px 0}
+.fm-mark{color:var(--gold-dim);font-weight:700;font-size:.68rem;min-width:36px;flex-shrink:0}
+.fm-name{flex:1;color:var(--dim)}
+.fm-count{color:var(--faint);font-size:.72rem}
+.fm.done>.fm-head .fm-name,.fm.done>.fm-head .fm-count{color:var(--green)}
+.fm.cur>.fm-head .fm-name{color:var(--gold);font-weight:600}
+.fm-bar{height:3px;background:var(--panel2);border-radius:99px;margin:2px 0 3px;overflow:hidden}
+.fm-bar i{display:block;height:100%;background:var(--gold);border-radius:99px}
+.fm-edit{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+.fm-edit .fm-mark{min-width:36px}
+.fm-edit input[data-fname]{flex:1;padding:6px 9px;font-size:.8rem}
+.fm-edit input[data-fneed]{width:62px;padding:6px 4px;font-size:.8rem;text-align:center}

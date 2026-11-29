@@ -198,7 +198,7 @@ function beep(times = 3) {
 }
 function notify(title, body) {
   try {
-    if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body, icon: 'icon.svg' });
+    if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body, icon: 'icon-192.png' });
   } catch {}
 }
 
@@ -217,17 +217,18 @@ function startSession(chainId, kind = 'focus') {
     state.ctdp.reserve = null;
     toast('预约已履约，辅助链 +1');
   }
-  state.ctdp.session = { chainId, startTs: Date.now(), minutes, kind, task: c.task || '', doneNotified: false };
+  state.ctdp.session = { chainId, startTs: Date.now(), minutes, kind, task: c.task || '', branch: kind === 'scout' ? '侦查' : '突击', doneNotified: false };
   closeModal(); switchTab('focus'); touch();
 }
 function completeSession() {
   const s = state.ctdp.session;
   if (!s) return;
+  if (s.kind === 'scout') { state.ctdp.session = null; toast('侦查结束，不影响链长'); touch(); return; }
   const c = chainById(s.chainId);
   const elapsed = Date.now() - s.startTs;
-  if (elapsed < s.minutes * 60e3) { toast('时间未满，提前结束须走违规判定'); return; }
+  if (elapsed < s.minutes * 60e3) { focusRuling(); return; }
   if (c) {
-    c.nodes.push({ n: c.nodes.length + 1, date: dayStr(), minutes: s.minutes, kind: s.kind });
+    c.nodes.push({ n: c.nodes.length + 1, date: dayStr(), minutes: s.minutes, kind: s.kind, branch: s.branch || '突击' });
     c.best = Math.max(c.best || 0, c.nodes.length);
   }
   state.ctdp.session = null;
@@ -262,11 +263,10 @@ function focusRuling() {
   const c = chainById(s.chainId);
   openModal(`
     <h2>下必为例 · 违规判定</h2>
-    <div class="m-sub">链上已有 <b style="color:var(--gold)">#${c?.nodes.length || 0}</b> 个节点。你只能在两个选项中选择一个——没有"下不为例"。</div>
-    <button class="choice danger" data-action="rule-break"><b>Ⅰ · 判定链断裂</b><span>清空全部 ${c?.nodes.length || 0} 个节点纪录，承认约束力归零，下次从 #1 重新开始。${c?.kind === 'elite' ? '（精锐链断裂后将触发储君继承）' : ''}</span></button>
+    <div class="m-sub">链上已有 <b style="color:var(--gold)">#${c?.nodes.length || 0}</b> 个节点。程序已锁死：只能二选一，没有取消、没有跳过、没有"下不为例"。</div>
+    <button class="choice danger" data-action="rule-break"><b>Ⅰ · 判定链断裂</b><span>清空全部 ${c?.nodes.length || 0} 个节点纪录，承认约束力归零，下次从 #1 重新开始。${c?.kind === 'elite' ? '（精锐链断裂后将自动触发储君继承）' : ''}</span></button>
     <button class="choice warn" data-action="rule-allow"><b>Ⅱ · 判定永久允许</b><span>本次行为放行，专注继续。但从此以后，该行为在这条链的整个生命周期中永久允许，不得再视作违规。</span></button>
-    <button class="btn ghost block" data-action="close-modal">返回专注（尚未违规）</button>
-  `);
+  `, true);
 }
 function ruleBreak() {
   const s = state.ctdp.session;
@@ -285,12 +285,14 @@ function proposeHeir(brokenElite) {
     .sort((a, b) => b.nodes.length - a.nodes.length);
   if (!heirs.length) { closeModal(); toast('链已断裂。暂无可继承的普通链'); return; }
   const h = heirs[0];
+  h.kind = 'elite'; brokenElite.kind = 'normal';
+  touch();
   openModal(`
-    <h2>储君继承制</h2>
-    <div class="m-sub">精锐链「${esc(brokenElite.name)}」已崩塌。状态最好的普通链可继承大位，规避破罐破摔。</div>
-    <button class="choice good" data-action="heir-promote" data-id="${h.id}"><b>继承：${esc(h.name)}（#${h.nodes.length}）</b><span>该普通链晋升为新的精锐专注链，原精锐链降为普通链。链条纪录完整保留。</span></button>
-    <button class="btn ghost block" data-action="close-modal">暂不继承</button>
-  `);
+    <h2>储君继承制 · 已自动生效</h2>
+    <div class="m-sub">精锐链「${esc(brokenElite.name)}」已崩塌。最长的普通链自动继承大位，规避破罐破摔。</div>
+    <div class="notice">「${esc(h.name)}」（#${h.nodes.length}）已晋升为新精锐链，原精锐链降为普通链，链条纪录完整保留。</div>
+    <button class="btn primary block" data-action="close-modal">接受继承</button>
+  `, true);
 }
 function ruleAllowForm() {
   openModal(`
@@ -298,8 +300,8 @@ function ruleAllowForm() {
     <div class="m-sub">写下本次放行的行为。此后这条链上，该行为永久合法——未来的你必须援引此判例。</div>
     <div class="field"><label>判例内容（具体、可援引）</label><textarea id="prec-text" placeholder="例：中途接家人电话不超过2分钟"></textarea></div>
     <button class="btn primary block" data-action="rule-allow-confirm">立此为判例，继续专注</button>
-    <button class="btn ghost block" data-action="focus-ruling" style="margin-top:8px">返回</button>
-  `);
+    <button class="btn ghost block" data-action="focus-ruling" style="margin-top:8px">返回二选一</button>
+  `, true);
 }
 function ruleAllowConfirm() {
   const text = $('#prec-text').value.trim();
@@ -324,7 +326,7 @@ function reserveRuling() {
     <div class="m-sub">${state.settings.reserveMin} 分钟已到，你尚未启动主任务。辅助链现有 <b style="color:var(--blue)">#${aux.nodes.length}</b>。二选一：</div>
     <button class="choice danger" data-action="reserve-break"><b>Ⅰ · 预约链断裂</b><span>清空全部 ${aux.nodes.length} 个预约纪录，下次从 #1 重新开始。</span></button>
     <button class="choice warn" data-action="reserve-allow"><b>Ⅱ · 判定永久允许</b><span>本次超时放行，但预约链从此对该情况永久失去约束力。</span></button>
-  `);
+  `, true);
 }
 function reserveBreak() {
   const aux = state.ctdp.aux;
@@ -339,7 +341,8 @@ function reserveAllowForm() {
     <div class="m-sub">写下本次放行的情况，此后预约链对该情况永久失效。</div>
     <div class="field"><label>判例内容</label><textarea id="prec-text" placeholder="例：预约到期时正在室外，允许延后"></textarea></div>
     <button class="btn primary block" data-action="reserve-allow-confirm">立此为判例</button>
-  `);
+    <button class="btn ghost block" data-action="reserve-ruling" style="margin-top:8px">返回二选一</button>
+  `, true);
 }
 function reserveAllowConfirm() {
   const text = $('#prec-text').value.trim();
@@ -347,6 +350,20 @@ function reserveAllowConfirm() {
   state.ctdp.aux.precedents.push({ id: uid(), text, date: dayStr() });
   state.ctdp.reserve = null;
   closeModal(); toast('判例已立'); touch();
+}
+function precedentLib() {
+  const secs = [];
+  const list = ps => `<div class="card"><ul class="precedent-list" style="border:none;padding:0;margin:0">${ps.map(p => `<li>${esc(p.text)}<span style="color:var(--faint)">（${p.date}）</span></li>`).join('')}</ul></div>`;
+  for (const c of state.ctdp.chains) {
+    if (c.precedents.length) secs.push(`<div class="sec-title">${esc(c.name)} <span class="tag ${c.kind}">${c.kind === 'elite' ? '精锐' : '普通'}</span></div>${list(c.precedents)}`);
+  }
+  if (state.ctdp.aux.precedents.length) secs.push(`<div class="sec-title">预约链（辅助）</div>${list(state.ctdp.aux.precedents)}`);
+  openModal(`
+    <h2>判例库 · 永久法典</h2>
+    <div class="m-sub">所有经「下必为例」立下的判例，按锚点归档。一经立下永久有效，不可撤销、不可反悔——未来的你必须援引此判例。</div>
+    ${secs.join('') || '<div class="empty">尚无判例。每一次放行都会在此铭刻。</div>'}
+    <button class="btn block" data-action="close-modal" style="margin-top:10px">关闭</button>
+  `);
 }
 function chainForm(id) {
   const c = id ? chainById(id) : null;
@@ -380,8 +397,115 @@ function chainSave(id) {
     if (other) other.kind = 'normal';
   }
   if (id) Object.assign(chainById(id), data);
-  else state.ctdp.chains.push({ id: uid(), ...data, nodes: [], precedents: [], runs: [], best: 0 });
+  else state.ctdp.chains.push({ id: uid(), ...data, nodes: [], precedents: [], runs: [], best: 0, formation: null });
   closeModal(); touch();
+}
+
+/* ───────── 三三制编制 ───────── */
+const LEVEL_NAME = { 2: '任务组', 3: '任务群', 4: '纵队', 5: '集群' };
+const LEVEL_MARK = { 2: '##', 3: '###', 4: '####', 5: '#####' };
+const BRANCHES = ['突击', '侦查', '指挥', '特勤', '工程', '炊事'];
+function formationLeaves(n) { return n.level === 2 ? [n] : n.children.flatMap(formationLeaves); }
+/* 进度纯由已完成专注单元数推导：从左到右依次填满 ## 组，逐级向上汇总；链断裂节点清零 → 编制进度自动归零 */
+function calcFormation(root, unitCount) {
+  const leaves = formationLeaves(root);
+  const info = {}; let idx = 0;
+  for (const leaf of leaves) {
+    const done = Math.max(0, Math.min(leaf.need, unitCount - idx));
+    idx += leaf.need;
+    info[leaf.id] = { done, total: leaf.need, complete: done >= leaf.need };
+  }
+  (function roll(n) {
+    if (n.level === 2) return info[n.id];
+    const kids = n.children.map(roll);
+    const done = kids.filter(k => k.complete).length;
+    return info[n.id] = { done, total: n.children.length, complete: done >= n.children.length };
+  })(root);
+  const current = leaves.find(l => !info[l.id].complete) || null;
+  return { info, current };
+}
+function buildFormation(level, name, topNeed) {
+  const mk = (lv, idx) => {
+    const need = lv === level ? topNeed : 3;
+    const n = { id: uid(), level: lv, name: lv === level ? name : `${LEVEL_NAME[lv]} ${idx}`, need, children: [] };
+    if (lv > 2) n.children = Array.from({ length: need }, (_, i) => mk(lv - 1, i + 1));
+    return n;
+  };
+  return mk(level, 1);
+}
+function renderFormation(n, info, current) {
+  const st = info[n.id];
+  const isCur = current && n.id === current.id;
+  const kids = n.level > 2 ? n.children.map(k => renderFormation(k, info, current)).join('') : '';
+  return `<div class="fm ${st.complete ? 'done' : ''} ${isCur ? 'cur' : ''}">
+    <div class="fm-head"><span class="fm-mark">${LEVEL_MARK[n.level]}</span><span class="fm-name">${esc(n.name)}</span><span class="fm-count num">${st.done}/${st.total}${st.complete ? ' ✓' : ''}</span></div>
+    ${n.level === 2 ? `<div class="fm-bar"><i style="width:${st.done / st.total * 100}%"></i></div>` : ''}
+    ${kids}
+  </div>`;
+}
+function formationForm(chainId) {
+  const c = chainById(chainId);
+  if (!c) return;
+  if (!c.formation) {
+    openModal(`
+      <h2>三三制 · 建立编制</h2>
+      <div class="m-sub">像军事指挥序列一样组织任务链：3个#单元=1个##任务组，3个任务组=1个###任务群，3个任务群=1个####纵队，2-3个纵队=1个#####集群。每完成一次专注，自动从左到右填充编制。</div>
+      <div class="field"><label>顶层编制</label><select id="fm-level">
+        <option value="2">## 任务组（3小时级）</option>
+        <option value="3" selected>### 任务群（日级）</option>
+        <option value="4">#### 纵队（三日级）</option>
+        <option value="5">##### 集群（周级）</option>
+      </select></div>
+      <div class="field"><label>编制名称</label><input id="fm-name" placeholder="例：数学一轮复习战役"></div>
+      <div class="field"><label>顶层辖数（2-3）</label><input id="fm-need" type="number" min="2" max="3" value="3"></div>
+      <button class="btn primary block" data-action="formation-create" data-id="${c.id}">建立编制</button>
+    `);
+  } else {
+    const rows = [];
+    (function walk(n, depth) {
+      rows.push(`<div class="fm-edit" style="padding-left:${depth * 14}px">
+        <span class="fm-mark">${LEVEL_MARK[n.level]}</span>
+        <input data-fname="${n.id}" value="${esc(n.name)}">
+        <input data-fneed="${n.id}" type="number" min="2" max="6" value="${n.need}" title="${n.level === 2 ? '单元数' : '下辖数'}">
+      </div>`);
+      n.children.forEach(k => walk(k, depth + 1));
+    })(c.formation, 0);
+    openModal(`
+      <h2>编辑编制</h2>
+      <div class="m-sub">修改名称或辖数（##级=单元数，上级=下辖数）。进度由已完成专注数自动推导；链断裂则编制进度归零。</div>
+      ${rows.join('')}
+      <button class="btn primary block" data-action="formation-save" data-id="${c.id}" style="margin-top:10px">保存编制</button>
+      <button class="btn red block" data-action="formation-delete" data-id="${c.id}" style="margin-top:8px">解散编制（不影响链纪录）</button>
+    `);
+  }
+}
+function formationCreate(chainId) {
+  const c = chainById(chainId);
+  if (!c) return;
+  const name = $('#fm-name').value.trim() || '未命名战役';
+  const level = parseInt($('#fm-level').value);
+  const need = Math.min(3, Math.max(2, parseInt($('#fm-need').value) || 3));
+  c.formation = buildFormation(level, name, need);
+  closeModal(); toast('编制已建立'); touch();
+}
+function formationSave(chainId) {
+  const c = chainById(chainId);
+  if (!c?.formation) return;
+  (function walk(n) {
+    const nameEl = document.querySelector(`[data-fname="${n.id}"]`);
+    const needEl = document.querySelector(`[data-fneed="${n.id}"]`);
+    if (nameEl) n.name = nameEl.value.trim() || n.name;
+    if (needEl) {
+      const need = Math.min(6, Math.max(2, parseInt(needEl.value) || n.need));
+      if (n.level > 2) {
+        while (n.children.length < need) n.children.push(buildFormation(n.level - 1, `${LEVEL_NAME[n.level - 1]} ${n.children.length + 1}`, 3));
+        n.children.length = need;
+      }
+      n.need = need;
+    }
+    n.children.forEach(walk);
+  })(c.formation);
+  closeModal(); toast('编制已保存'); touch();
 }
 
 /* ───────── RSIP 逻辑 ───────── */
@@ -515,8 +639,15 @@ function applySettlement(date, results) {
   // 6. 水密隔舱到期结算完成 → 解冻
   if (state.rsip.freeze && date >= state.rsip.freeze.untilDate) state.rsip.freeze = null;
   touch();
-  if (collapsedNames.length) toast(`结算完成：${collapsedNames.length} 个节点熄灭，已退回国策库（内化进度保留）`, 3600);
-  else toast('✓ 结算完成，全员存活');
+  if (collapsedNames.length) {
+    openModal(`
+      <h2 style="color:var(--red)">递归崩塌 · 判决生效</h2>
+      <div class="m-sub">本次崩塌共导致 <b style="color:var(--red)">${collapsedNames.length}</b> 个国策失效，已全部退回国策库。判决不可妥协、不可跳过。</div>
+      <div class="notice red">${collapsedNames.map(esc).join(' → ')}</div>
+      <div class="muted small" style="margin-bottom:12px">崩塌是最高效的调试器。内化进度（累计达标天数）永不丢失，未来可重新入树。</div>
+      <button class="btn primary block" data-action="close-modal">确认判决</button>
+    `, true);
+  } else toast('✓ 结算完成，全员存活');
 }
 
 function todayAdded() { return state.rsip.days[dayStr()]?.added || null; }
@@ -754,7 +885,7 @@ function viewToday() {
 function viewFocus() {
   const s = state.ctdp.session;
   const r = state.ctdp.reserve;
-  let html = '';
+  let html = '<div class="btn-row" style="margin-bottom:10px"><button class="btn ghost sm" data-action="precedent-lib">§ 判例库 · 永久法典</button></div>';
   if (r) {
     const left = r.deadlineTs - Date.now();
     const total = state.settings.reserveMin * 60e3;
@@ -777,11 +908,13 @@ function viewFocus() {
       <div class="count-time num" data-countdown="session">${done ? '✓ 时间已满' : fmtClock(left)}</div>
       <div class="progress"><i data-progress="session" style="width:${pct}%"></i></div>
       <div class="muted small" style="margin:6px 0 10px">${esc(s.task || c?.task || '专注任务')} · 目标 #${(c?.nodes.length || 0) + 1}</div>
+      ${s.kind !== 'scout' ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span class="muted small" style="flex-shrink:0">兵种</span><select id="session-branch" style="padding:5px 9px;font-size:.8rem">${BRANCHES.map(b => `<option ${s.branch === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>` : ''}
       <div class="btn-row">
-        <button class="btn green" data-action="session-complete" ${done ? '' : 'disabled'}>✓ 完成打卡</button>
-        ${s.kind === 'scout' && done ? '<button class="btn sm" data-action="scout-extend">延长为完整专注</button>' : ''}
-        ${s.kind === 'scout' ? '<button class="btn ghost sm" data-action="scout-abandon">放弃侦查</button>' : ''}
-        <button class="btn red sm" data-action="focus-ruling">违规判定</button>
+        ${s.kind === 'scout' ? (done
+          ? '<button class="btn green" data-action="scout-extend">升级为正式任务 · 计入链长</button><button class="btn" data-action="scout-finish">结束侦查 · 不计链长</button>'
+          : '<button class="btn ghost sm" data-action="scout-abandon">放弃侦查（不受罚）</button>')
+        : `<button class="btn green" data-action="session-complete" ${done ? '' : 'disabled'}>✓ 完成打卡</button>
+        <button class="btn red sm" data-action="focus-ruling">提前结束 · 下必为例判定</button>`}
       </div>
       ${c?.precedents.length ? `<ul class="precedent-list">${c.precedents.map(p => `<li>${esc(p.text)}<span style="color:var(--faint)">（${p.date}）</span></li>`).join('')}</ul>` : ''}
     </div>`;
@@ -811,9 +944,16 @@ function viewFocus() {
       ${c.signal ? `<div class="muted small">信号：${esc(c.signal)}</div>` : ''}
       ${c.task ? `<div class="muted small">任务：${esc(c.task)} · ${c.minutes}min</div>` : ''}
       ${c.nodes.length ? `<div class="node-dots">${dots}${c.nodes.length > 40 ? `<span class="more">+${c.nodes.length - 40}</span>` : ''}</div>` : ''}
+      ${c.formation ? (() => {
+        const units = c.nodes.filter(n => n.kind !== 'scout').length;
+        const { info, current } = calcFormation(c.formation, units);
+        return `<div class="formation">${renderFormation(c.formation, info, current)}
+          ${current ? `<div class="muted small" style="margin-top:5px">当前单元：${esc(current.name)} · 第${info[current.id].done + 1}单元</div>` : '<div class="muted small" style="margin-top:5px;color:var(--green)">✓ 编制已全部完成——大兵团作战胜利</div>'}</div>`;
+      })() : ''}
       <div class="btn-row" style="margin-top:10px">
         <button class="btn primary sm" data-action="start-focus" data-id="${c.id}" ${s ? 'disabled' : ''}>启动专注</button>
         <button class="btn sm" data-action="start-scout" data-id="${c.id}" ${s ? 'disabled' : ''}>侦查 ${state.settings.scoutMin}min</button>
+        <button class="btn ghost sm" data-action="formation-form" data-id="${c.id}">${c.formation ? '编制' : '三三制'}</button>
         <button class="btn ghost sm" data-action="chain-form" data-id="${c.id}">编辑</button>
       </div>
       ${c.precedents.length ? `<ul class="precedent-list">${c.precedents.map(p => `<li>${esc(p.text)}<span style="color:var(--faint)">（${p.date}）</span></li>`).join('')}</ul>` : ''}
@@ -1043,9 +1183,10 @@ function viewSettings() {
 }
 
 /* ───────── 弹窗 / 事件 ───────── */
-function openModal(html) { $('#modal').innerHTML = html; $('#modal-mask').classList.add('show'); }
-function closeModal() { $('#modal-mask').classList.remove('show'); }
-$('#modal-mask').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+let modalLocked = false;
+function openModal(html, locked = false) { modalLocked = locked; $('#modal').innerHTML = html; $('#modal-mask').classList.add('show'); }
+function closeModal() { modalLocked = false; $('#modal-mask').classList.remove('show'); }
+$('#modal-mask').addEventListener('click', e => { if (e.target === e.currentTarget && !modalLocked) closeModal(); });
 
 document.addEventListener('click', e => {
   const tabBtn = e.target.closest('nav button[data-tab]');
@@ -1064,23 +1205,22 @@ document.addEventListener('click', e => {
     'session-complete': completeSession,
     'scout-extend': extendScout,
     'scout-abandon': abandonScout,
+    'scout-finish': () => { state.ctdp.session = null; toast('侦查完成，不影响链长'); touch(); },
+    'precedent-lib': precedentLib,
     'focus-ruling': focusRuling,
     'rule-break': ruleBreak,
     'rule-allow': ruleAllowForm,
     'rule-allow-confirm': ruleAllowConfirm,
-    'heir-promote': () => {
-      const h = chainById(id);
-      const old = eliteChain();
-      if (old) old.kind = 'normal';
-      if (h) h.kind = 'elite';
-      closeModal(); toast(`${h?.name} 已继承精锐大位`); touch();
-    },
     'reserve-ruling': reserveRuling,
     'reserve-break': reserveBreak,
     'reserve-allow': reserveAllowForm,
     'reserve-allow-confirm': reserveAllowConfirm,
     'chain-form': () => chainForm(id),
     'chain-save': () => chainSave(id),
+    'formation-form': () => formationForm(id),
+    'formation-create': () => formationCreate(id),
+    'formation-save': () => formationSave(id),
+    'formation-delete': () => { const c = chainById(id); if (c) c.formation = null; closeModal(); toast('编制已解散'); touch(); },
     'chain-delete': () => {
       const c = chainById(id);
       openModal(`<h2>删除专注链</h2><div class="m-sub">「${esc(c?.name)}」的节点、判例、历史将全部删除，不可恢复。</div>
@@ -1191,6 +1331,12 @@ document.addEventListener('click', e => {
     'reset-yes': () => { state = defaultState(); closeModal(); touch(); toast('已重置'); },
   };
   if (acts[a]) acts[a]();
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'session-branch' && state.ctdp.session) {
+    state.ctdp.session.branch = e.target.value; touch();
+  }
 });
 
 /* ───────── 秒级心跳 ───────── */
