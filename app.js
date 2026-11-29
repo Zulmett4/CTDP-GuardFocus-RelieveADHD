@@ -94,7 +94,7 @@ function touch() {
 let syncCfg = { pat: '', sha: null, last: null };
 try { syncCfg = Object.assign(syncCfg, JSON.parse(localStorage.getItem(LS_SYNC) || '{}')); } catch {}
 let syncStatus = syncCfg.pat ? 'busy' : 'off';
-let pushTimer = null, pushing = false, pendingPush = false;
+let pushTimer = null, pushing = false, pendingPush = false, retryTimer = null;
 
 function saveSyncCfg() { localStorage.setItem(LS_SYNC, JSON.stringify(syncCfg)); }
 function setSyncStatus(s, text) {
@@ -104,17 +104,25 @@ function setSyncStatus(s, text) {
   $('#sync-text').textContent = text ?? ({ ok: '已同步', busy: '同步中…', err: '同步失败', off: '未配置同步' }[s]);
 }
 async function gh(path, opts = {}) {
-  const r = await fetch('https://api.github.com' + path, {
-    ...opts,
-    headers: {
-      'Authorization': 'Bearer ' + syncCfg.pat,
-      'Accept': 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(opts.headers || {}),
-    },
-  });
-  return r;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    return await fetch('https://api.github.com' + path, {
+      ...opts,
+      signal: ctrl.signal,
+      headers: {
+        'Authorization': 'Bearer ' + syncCfg.pat,
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(opts.headers || {}),
+      },
+    });
+  } finally { clearTimeout(timer); }
+}
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => { if (navigator.onLine && syncCfg.pat) pullRemote(true); }, 8000);
 }
 async function pullRemote(silent = true) {
   if (!syncCfg.pat) return;
@@ -138,6 +146,7 @@ async function pullRemote(silent = true) {
   } catch (e) {
     setSyncStatus('err', '同步失败');
     if (!silent) toast('拉取失败：' + e.message);
+    scheduleRetry();
   }
 }
 async function pushRemote() {
@@ -168,6 +177,7 @@ async function pushRemote() {
     setSyncStatus('ok');
   } catch (e) {
     setSyncStatus('err', '同步失败');
+    scheduleRetry();
   } finally {
     pushing = false;
     if (pendingPush) { pendingPush = false; queuePush(); }
