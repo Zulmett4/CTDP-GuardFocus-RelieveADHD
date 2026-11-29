@@ -271,6 +271,66 @@ function queuePush() {
   pushTimer = setTimeout(pushRemote, 2500);
 }
 
+/* ───────── 一键接入云同步 ───────── */
+function patValid(p) { return /^(github_pat_|ghp_)/.test(p || ''); }
+async function oneClickConnect() {
+  const input = $('#set-pat1');
+  const pat = (input?.value || '').trim();
+  if (!pat) { toast('先粘贴访问令牌'); input?.focus(); return; }
+  if (!patValid(pat)) { toast('令牌格式不对：应以 github_pat_ 开头'); input?.focus(); return; }
+  const btn = $('#sync-go');
+  const reset = () => { if (btn) { btn.disabled = false; btn.textContent = '⚡ 一键连接并同步'; } };
+  if (btn) { btn.disabled = true; btn.textContent = '连接中…'; }
+  const prev = { pat: syncCfg.pat, owner: syncCfg.owner, repo: syncCfg.repo, sha: syncCfg.sha };
+  syncCfg.pat = pat; // 仅内存中试用，验证通过才落盘
+  setSyncStatus('busy', '连接中…');
+  try {
+    // 1. 验令牌 + 自动识别账号
+    const u = await gh('/user');
+    if (u.status === 401) throw new Error('令牌无效或已过期（401），请重新生成');
+    if (u.status === 403) throw new Error('令牌被拒绝（403），检查权限是否含 Contents 读写');
+    if (!u.ok) throw new Error('鉴权失败 HTTP ' + u.status);
+    const me = await u.json();
+    if (!me.login) throw new Error('无法识别账号');
+    syncCfg.owner = me.login;
+    // 2. 定位数据仓（可手动覆盖）
+    const wantRepo = ($('#set-repo1')?.value || '').trim();
+    syncCfg.repo = wantRepo || syncCfg.repo || DATA_REPO.repo;
+    const rr = await gh(`/repos/${syncCfg.owner}/${syncCfg.repo}`);
+    if (rr.status === 404) {
+      const cr = await gh('/user/repos', {
+        method: 'POST',
+        body: JSON.stringify({ name: syncCfg.repo, private: true, description: 'CTDP 作战台数据仓（自动创建）', auto_init: true }),
+      });
+      if (!cr.ok) throw new Error(`数据仓 ${syncCfg.repo} 不存在，且令牌无权自动创建。请手动新建同名私有仓库，或给令牌加 Administration 权限`);
+    } else if (!rr.ok) {
+      throw new Error('读取数据仓失败 HTTP ' + rr.status);
+    }
+    // 3. 首次同步（云端有就拉，没有就推）
+    saveSyncCfg(); // 验通过，落盘
+    syncCfg.sha = null; saveSyncCfg();
+    await pullRemote(true);
+    if (syncStatus === 'err') throw new Error('数据读写失败，请确认令牌具备 Contents: Read and write');
+    syncCfg.last = nowISO(); saveSyncCfg();
+    setSyncStatus('ok');
+    render();
+    showSuccess('同步已连接', `${syncCfg.owner}/${syncCfg.repo} · 数据已就位`);
+  } catch (e) {
+    syncCfg.pat = prev.pat; syncCfg.owner = prev.owner; syncCfg.repo = prev.repo; syncCfg.sha = prev.sha;
+    saveSyncCfg();
+    setSyncStatus(syncCfg.pat ? 'err' : 'off', syncCfg.pat ? '同步失败' : '未配置同步');
+    toast('连接失败：' + e.message);
+    render();
+  } finally { reset(); }
+}
+function syncDisconnect() {
+  syncCfg = { pat: '', sha: null, last: null };
+  saveSyncCfg();
+  setSyncStatus('off');
+  render();
+  toast('已断开，本机令牌已清除');
+}
+
 /* ───────── 提示音 / 通知 ───────── */
 let audioCtx = null;
 function beep(times = 3) {
@@ -1422,9 +1482,7 @@ function setFlipDigit(card, d) {
   const old = card.dataset.d || '0';
   if (old === d) return;
   card.dataset.d = d;
-  const top = card.querySelector('.fc-top'), bot = card.querySelector('.fc-bottom');
   card.classList.remove('flipping');
-  top.textContent = d;
   void card.offsetWidth;
   card.innerHTML = `<div class="fc-half fc-top">${d}</div><div class="fc-half fc-bottom">${old}</div>
     <div class="fc-flap fc-flap-top">${old}</div><div class="fc-flap fc-flap-bottom">${d}</div>`;
@@ -1433,7 +1491,7 @@ function setFlipDigit(card, d) {
     if (card.dataset.d !== d) return;
     card.classList.remove('flipping');
     card.innerHTML = `<div class="fc-half fc-top">${d}</div><div class="fc-half fc-bottom">${d}</div>`;
-  }, 470);
+  }, 500);
 }
 
 /* ───────── 调试面板（隐藏入口 · 仅本次会话有效） ───────── */
@@ -1864,24 +1922,40 @@ function viewSettings() {
   const last = syncCfg.last ? new Date(syncCfg.last).toLocaleString('zh-CN') : '从未';
   const notifyOn = ('Notification' in window && Notification.permission === 'granted');
   return `
-    <details class="set-sec" open><summary>${icon('database')} 云同步 · GitHub 私有仓库</summary><div class="sec-body">
-      <div class="muted small" style="margin-bottom:10px">数据存于你自己的私有仓库，令牌只保存在本设备浏览器中，绝不上传。换设备时填同一仓库+令牌即可共享数据。</div>
-      <div class="field"><label>数据仓库（owner / repo）</label>
-        <div style="display:flex;gap:8px"><input id="set-owner" value="${esc(syncCfg.owner || DATA_REPO.owner)}" placeholder="GitHub 用户名"><input id="set-repo" value="${esc(syncCfg.repo || DATA_REPO.repo)}" placeholder="私有数据仓库名"></div></div>
-      <div class="field"><label>访问令牌（fine-grained PAT）</label>
-        <input id="set-pat" type="password" value="${esc(syncCfg.pat)}" placeholder="github_pat_…"></div>
-      <div class="btn-row">
-        <button class="btn primary sm" data-action="sync-save">保存并连接</button>
-        <button class="btn sm" data-action="sync-now">立即同步</button>
+    <details class="set-sec" open><summary>${icon('database')} 云同步 · 一键接入</summary><div class="sec-body">
+      <div class="sync-hero ${syncCfg.pat ? 'on' : ''}">
+        <div class="sync-hd">
+          <div><b>${syncCfg.pat ? '已连接' : '一键接入云同步'}</b>
+            <div class="muted small" style="margin-top:3px">${syncCfg.pat ? esc(repoOwner() + ' / ' + repoName()) : '粘贴一次令牌，自动识别账号、定位数据仓，并完成首次同步'}</div></div>
+          <span class="sync-pill ${syncStatus}">${({ ok: '已同步', busy: '同步中…', err: '失败', off: '未连接' })[syncStatus] || '未连接'}</span>
+        </div>
+        ${syncCfg.pat ? `
+          <div class="sync-kv"><span>上次同步</span><b>${last}</b></div>
+          <div class="btn-row" style="margin-top:10px">
+            <button class="btn primary sm" data-action="sync-now">🔄 立即同步</button>
+            <button class="btn ghost sm" data-action="sync-disconnect">断开连接</button>
+          </div>
+        ` : `
+          <input id="set-pat1" type="password" placeholder="粘贴 github_pat_…（只存本机）" autocomplete="off" spellcheck="false">
+          <button class="btn primary block" id="sync-go" data-action="sync-onclick" style="margin-top:10px">⚡ 一键连接并同步</button>
+          <button class="btn ghost block sm" data-action="sync-paste" style="margin-top:7px">📋 从剪贴板粘贴并接入</button>
+          <div class="muted small" style="margin-top:8px;line-height:1.7">自动完成：验令牌 → 识别账号 → 找到（或创建）私有数据仓 → 拉取/上传。</div>
+        `}
       </div>
-      <div class="muted small" style="margin-top:8px">上次同步：${last}</div>
-      <details class="help"><summary>如何获取令牌（每台设备做一次）</summary><ol>
+      <details class="help"><summary>如何获取令牌（一次性，约 2 分钟）</summary><ol>
         <li>打开 github.com → 右上头像 → Settings</li>
         <li>左栏最下 Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
-        <li>名字随意，Expiration 选长一些；Repository access 选 <b>Only select repositories</b> → 勾选你的数据仓库</li>
-        <li>Permissions → Repository permissions → <b>Contents</b> 设为 <b>Read and write</b></li>
-        <li>Generate token，复制 github_pat_ 开头的串，粘贴到上面的输入框</li>
+        <li>名字随意，Expiration 选长一些；Repository access 选 <b>All repositories</b>（或勾选数据仓）</li>
+        <li>Permissions → Repository permissions → <b>Contents</b> → <b>Read and write</b>；想让我自动建仓，再加 <b>Administration</b> → Read and write</li>
+        <li>Generate token，复制 <code>github_pat_</code> 开头的串，粘到上面</li>
       </ol></details>
+      <details class="help"><summary>高级：手动指定仓库 / 重填令牌</summary>
+        <div class="field"><label>账号</label><input id="set-owner" value="${esc(syncCfg.owner || DATA_REPO.owner)}" placeholder="GitHub 用户名"></div>
+        <div class="field"><label>数据仓</label><input id="set-repo" value="${esc(syncCfg.repo || DATA_REPO.repo)}" placeholder="私有数据仓名"></div>
+        <div class="field"><label>一键接入时用的仓名（可留空）</label><input id="set-repo1" value="" placeholder="默认 ${esc(DATA_REPO.repo)}"></div>
+        <div class="field"><label>令牌</label><input id="set-pat" type="password" value="${esc(syncCfg.pat)}" placeholder="github_pat_…"></div>
+        <div class="btn-row"><button class="btn sm" data-action="sync-save">保存并连接</button></div>
+      </details>
     </div></details>
     <details class="set-sec"><summary>${icon('palette')} 外观与提醒</summary><div class="sec-body">
       <div class="set-row"><div class="s-label">主题色<small>6 套（点击即时生效）</small></div></div>
@@ -2056,6 +2130,27 @@ document.addEventListener('click', e => {
       applySettlement(date, results);
       settleDate = null; settleMarks = {};
     },
+    'sync-shortcut': async () => {
+      if (!syncCfg.pat) { switchTab('settings'); toast('先粘贴令牌，一键接入云同步'); return; }
+      await pullRemote(false);
+      if (syncStatus === 'ok') toast('✓ 已同步');
+    },
+    'sync-onclick': oneClickConnect,
+    'sync-paste': async () => {
+      try {
+        const txt = ((await navigator.clipboard.readText()) || '').trim();
+        if (!patValid(txt)) { toast('剪贴板里没有 github_pat_ 令牌'); return; }
+        const i = $('#set-pat1');
+        if (i) {
+          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          set.call(i, txt); i.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        await oneClickConnect();
+      } catch (e) {
+        toast('无法读取剪贴板，请手动粘贴令牌');
+      }
+    },
+    'sync-disconnect': syncDisconnect,
     'sync-save': async () => {
       syncCfg.owner = ($('#set-owner')?.value.trim()) || DATA_REPO.owner;
       syncCfg.repo = ($('#set-repo')?.value.trim()) || DATA_REPO.repo;
