@@ -15,7 +15,10 @@ const nowISO = () => new Date().toISOString();
 
 const LS_STATE = 'ctdp-state-v1';
 const LS_SYNC = 'ctdp-sync-v1';
+const APP_VERSION = 'v1.0';
 const DATA_REPO = { owner: 'Zulmett4', repo: 'ctdp-data', path: 'data.json' };
+const repoOwner = () => syncCfg.owner || DATA_REPO.owner;
+const repoName = () => syncCfg.repo || DATA_REPO.repo;
 const HABIT_DAYS = 66; // 内化进度参考：习惯形成平均约66天
 
 function dayStr(d = new Date()) {
@@ -60,7 +63,7 @@ function toast(msg, ms = 2400) {
 function defaultState() {
   return {
     version: 1, updatedAt: nowISO(),
-    settings: { focusMin: 60, reserveMin: 15, scoutMin: 5, dayStartHour: 4 },
+    settings: { focusMin: 60, reserveMin: 15, scoutMin: 5, dayStartHour: 4, theme: 'gold', shake: true, vibrate: false },
     ctdp: {
       chains: [], // {id,name,kind:'elite'|'normal',signal,task,minutes,nodes:[{n,date,minutes,kind}],precedents:[{id,text,date}],runs:[{nodes,minutes,endedAt}],best}
       aux: { nodes: [], precedents: [], best: 0 },
@@ -128,7 +131,7 @@ async function pullRemote(silent = true) {
   if (!syncCfg.pat) return;
   setSyncStatus('busy');
   try {
-    const r = await gh(`/repos/${DATA_REPO.owner}/${DATA_REPO.repo}/contents/${DATA_REPO.path}?t=${Date.now()}`);
+    const r = await gh(`/repos/${repoOwner()}/${repoName()}/contents/${DATA_REPO.path}?t=${Date.now()}`);
     if (r.status === 404) { syncCfg.sha = null; saveSyncCfg(); await pushRemote(); return; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
@@ -159,16 +162,16 @@ async function pushRemote() {
       content: b64enc(JSON.stringify(state)),
       ...(syncCfg.sha ? { sha: syncCfg.sha } : {}),
     };
-    let r = await gh(`/repos/${DATA_REPO.owner}/${DATA_REPO.repo}/contents/${DATA_REPO.path}`, { method: 'PUT', body: JSON.stringify(body) });
+    let r = await gh(`/repos/${repoOwner()}/${repoName()}/contents/${DATA_REPO.path}`, { method: 'PUT', body: JSON.stringify(body) });
     if (r.status === 409 || r.status === 422) {
       // sha 冲突：先拉取合并（时间戳新者胜），再重试一次
-      const g = await gh(`/repos/${DATA_REPO.owner}/${DATA_REPO.repo}/contents/${DATA_REPO.path}?t=${Date.now()}`);
+      const g = await gh(`/repos/${repoOwner()}/${repoName()}/contents/${DATA_REPO.path}?t=${Date.now()}`);
       if (g.ok) {
         const j = await g.json(); syncCfg.sha = j.sha;
         const remote = JSON.parse(b64dec(j.content));
         if ((remote.updatedAt || '') > (state.updatedAt || '')) { state = remote; saveLocal(); render(); }
         body.sha = syncCfg.sha; body.content = b64enc(JSON.stringify(state)); body.message = 'sync ' + state.updatedAt;
-        r = await gh(`/repos/${DATA_REPO.owner}/${DATA_REPO.repo}/contents/${DATA_REPO.path}`, { method: 'PUT', body: JSON.stringify(body) });
+        r = await gh(`/repos/${repoOwner()}/${repoName()}/contents/${DATA_REPO.path}`, { method: 'PUT', body: JSON.stringify(body) });
       }
     }
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -285,6 +288,7 @@ function ruleBreak() {
   if (c) {
     const wasElite = c.kind === 'elite';
     breakChain(c);
+    shakeScreen(); vibrate();
     touch();
     if (wasElite) { proposeHeir(c); return; }
   }
@@ -343,6 +347,7 @@ function reserveBreak() {
   aux.best = Math.max(aux.best || 0, aux.nodes.length);
   aux.nodes = [];
   state.ctdp.reserve = null;
+  shakeScreen(); vibrate();
   closeModal(); toast('预约链已断裂'); touch();
 }
 function reserveAllowForm() {
@@ -466,7 +471,7 @@ function formationForm(chainId) {
         <option value="4">#### 纵队（三日级）</option>
         <option value="5">##### 集群（周级）</option>
       </select></div>
-      <div class="field"><label>编制名称</label><input id="fm-name" placeholder="例：数学一轮复习战役"></div>
+      <div class="field"><label>编制名称</label><input id="fm-name" placeholder="例：深度工作战役"></div>
       <div class="field"><label>顶层辖数（2-3）</label><input id="fm-need" type="number" min="2" max="3" value="3"></div>
       <button class="btn primary block" data-action="formation-create" data-id="${c.id}">建立编制</button>
     `);
@@ -819,6 +824,212 @@ function winConfirm() {
   closeModal(); toast('喜报已记录'); touch();
 }
 
+/* ───────── 图标（Lucide · ISC 开源许可） ───────── */
+const ICONS = {
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  crown: '<path d="M2 6l4 4 6-6 6 6 4-4v10H2z"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+  scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  dumbbell: '<path d="M6 5v14M18 5v14M2 8v8M22 8v8M6 12h12"/>',
+  smartphone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  layers: '<path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
+  palette: '<circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+  bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  scroll: '<path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>',
+};
+const icon = (n, sz = '1em') => `<svg viewBox="0 0 24 24" style="width:${sz};height:${sz};stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px;flex-shrink:0">${ICONS[n] || ''}</svg>`;
+
+/* ───────── 概念批注 ───────── */
+const CONCEPTS = {
+  seat: ['神圣座位', '一个固定的触发动作或物件（戴帽子、倒杯水、特定坐姿），作为"进入专注"的开关。反复绑定后，一触发就自动进入状态。链上每次成功专注铭刻一个节点 #N，连胜越长越舍不得断。'],
+  ruling: ['下必为例', '违规时只有两个选项：判链断裂清零，或立永久判例放行。没有"下不为例"——你的规则边界由判例动态定义，未来的你必须援引，不能耍赖。'],
+  reserve: ['线性时延 · 预约', '启动困难时先"打响指"预约，规定时间内必须坐上神圣座位。把"立刻开始"的高压平移成"稍后必须开始"的低压，用撞针刺开启动阻力。履约则辅助链 +1。'],
+  heir: ['储君继承制', '为不同状态建多条链。精锐链崩塌时，最长的普通链自动晋升为新精锐，避免"去他的效应"导致破罐破摔。'],
+  scout: ['侦查任务', '只需专注 5 分钟的低阻力任务。完成后可升级为正式任务计入链长，或直接结束不受罚。状态差时的启动斜坡。'],
+  formation: ['三三制编制', '军事化任务组织：3 个 #单元 = 1 个 ##任务组，3 组 = 1 个 ###任务群，3 群 = 1 个 ####纵队，2-3 纵队 = 1 个 #####集群。完成专注自动从左到右填充编制。'],
+  branches: ['六兵种', '突击＝深度学习/做题/实验等主战任务；侦查＝信息搜集/查资料；指挥＝制定计划/复盘；特勤＝处理杂事/生活琐事；工程＝运动锻炼/身体维护；炊事＝备餐做饭/后勤。大任务群可像合成部队一样多兵种组合。'],
+  tree: ['国策树', '把习惯当作"国策"堆栈成树：父节点违规，整棵子树递归熄灭。每天最多新增 1 策，且须当天已执行成功。'],
+  internalize: ['内化进度', '累计达标天数（参考线 66 天）。崩塌只熄灭树上节点，内化进度永不丢失——这是习惯养成的真实积累。'],
+  collapse: ['递归熄灭', '违规＝该节点及全部子节点退回国策库。崩塌是最高效的调试器，逼你把国策拆到"最摆烂的一天也能活"。'],
+  group: ['国策组', '把相关国策打包并设容错名额。点亮数 ≥ 总数 − 容错则整组存活，子节点不受牵连；成员达标可复燃。'],
+  freeze: ['水密隔舱', '不可抗力（生病/出差）时冻结受影响国策的结算。到期当天必须一次性重新满足，否则严格熄灭。'],
+  win: ['赢麻了 · 喜报', '任何完成的任务或发生的好事都记喜报（小/中/大赢）。每晚用最大喜报为今天命名，积累正反馈、缓解焦虑。'],
+  precedent: ['判例库', '所有经"下必为例"立下的永久判例，按锚点归档，一经立下不可撤销。'],
+  passive: ['被动 / 半被动', '被动＝特定条件下不做某事（砍选项）；半被动＝挂靠必然发生的触发点（进门/饭后）。多被动半被动、少主动，决策负荷最低。'],
+};
+const hint = k => CONCEPTS[k] ? `<button class="hint" data-action="hint" data-id="${k}" aria-label="概念解释">?</button>` : '';
+function showHint(k) {
+  const c = CONCEPTS[k];
+  if (!c) return;
+  openModal(`<h2>${icon('help')} ${c[0]}</h2><div class="m-sub" style="line-height:1.9;font-size:.84rem">${c[1]}</div><button class="btn block" data-action="close-modal">明白了</button>`);
+}
+
+/* ───────── 首启引导 ───────── */
+const LS_GUIDE = 'ctdp-guide-v1';
+const GUIDE_PAGES = [
+  ['这是什么', `${icon('link','1.1em')} <b>CTDP·RSIP 作战台</b>是一套"自制力工程"工具。它不靠意志力硬扛，而是用两条协议把自律变成可执行的规则系统：<b>CTDP</b> 管"如何开始并坚持专注"，<b>RSIP</b> 管"如何把习惯养成不崩塌的稳态"。`],
+  ['为什么', '意志力是消耗品，靠"忍"必然失败。核心洞察：把模糊的"我要自律"拆成<b>具体、可判定、低维护</b>的小规则，用连胜纪录的正反馈和崩塌的调试作用，让系统自己运转，而不是天天和自己搏斗。'],
+  ['怎么办', '<b>CTDP</b>：指定一个"神圣座位"触发动作，每次成功专注铭刻一个节点；违规只能二选一（清零或立永久判例）；启动困难就用 15 分钟预约或 5 分钟侦查。<br><b>RSIP</b>：把习惯当"国策"堆成树，每天结算，违规递归熄灭，但内化进度永不丢失。'],
+  ['有什么用', '连胜节点给你沉没成本与正反馈，链越长越舍不得断；判例法让规则边界清晰、不可耍赖；国策树的崩塌逼你把目标拆到"最摆烂的一天也能活"，逐步内化成真正的习惯。'],
+  ['如何用', '① 建一条专注链，指定神圣座位信号；② 状态好直接启动，状态差用侦查/预约；③ 设计 1-2 个被动小国策，当天执行成功后入树；④ 每晚结算 + 记喜报。<b>先从最鸡毛蒜皮的小规则开始。</b>'],
+];
+let guidePage = 0;
+function showGuide() {
+  guidePage = 0; renderGuide();
+}
+function renderGuide() {
+  const p = GUIDE_PAGES[guidePage];
+  const last = guidePage === GUIDE_PAGES.length - 1;
+  openModal(`
+    <div class="modal-head"><h2>${icon('link')} CTDP·RSIP · 认识这套方法</h2><button class="modal-x" data-action="guide-skip">跳过</button></div>
+    <div class="guide-page"><h3>${p[0]}</h3><p>${p[1]}</p></div>
+    <div class="guide-dots">${GUIDE_PAGES.map((_, i) => `<i class="${i === guidePage ? 'on' : ''}"></i>`).join('')}</div>
+    <label class="guide-check"><input type="checkbox" id="guide-nomore" checked> 下次不再提醒</label>
+    <div class="btn-row">
+      ${guidePage > 0 ? '<button class="btn sm" data-action="guide-prev">上一页</button>' : '<button class="btn ghost sm" data-action="guide-skip">跳过</button>'}
+      <button class="btn primary sm" style="flex:1" data-action="${last ? 'guide-done' : 'guide-next'}">${last ? '开始使用' : '下一页'}</button>
+    </div>
+  `);
+}
+function closeGuide() {
+  if ($('#guide-nomore')?.checked) localStorage.setItem(LS_GUIDE, '1');
+  closeModal();
+}
+
+/* ───────── 标准国策包 ───────── */
+const PACKS = [
+  { id: 'digital', name: '数字纪律', icon: 'smartphone', desc: '手机与娱乐App的边界', policies: [
+    { name: '数字边界', rule: '娱乐App只在固定时段打开，其余时间不碰', type: 'passive', trigger: '' },
+    { name: '先发制人', rule: '起床后30分钟内不刷短视频/社交/游戏', type: 'passive', trigger: '' },
+    { name: '物理隔离', rule: '深度时段手机放在够不到的地方', type: 'semi', trigger: '进入深度时段时' },
+    { name: '夜幕降临', rule: '睡前1小时不再看任何屏幕', type: 'semi', trigger: '准备睡觉时' }]},
+  { id: 'morning', name: '晨间作息', icon: 'sun', desc: '起床与晨间定式', policies: [
+    { name: '晨间定式', rule: '起床后按固定顺序启动一天，不临时决策', type: 'semi', trigger: '起床后' },
+    { name: '光照唤醒', rule: '起床后10分钟内见到自然光', type: 'semi', trigger: '起床后' },
+    { name: '零敲牛皮糖', rule: '早饭后回忆20个单词（只回忆，不新学）', type: 'semi', trigger: '早饭后' },
+    { name: '哨位纪律', rule: '午休时段不打开娱乐App，午睡或散步', type: 'passive', trigger: '' }]},
+  { id: 'health', name: '运动健康', icon: 'dumbbell', desc: '身体底座与睡眠', policies: [
+    { name: '身体底座', rule: '每天在固定触发点活动身体', type: 'semi', trigger: '固定时段' },
+    { name: '久坐打断', rule: '每坐90分钟起身活动3分钟', type: 'semi', trigger: '久坐满90分钟时' },
+    { name: '微运动', rule: '晚饭后散步10分钟', type: 'semi', trigger: '晚饭后' },
+    { name: '睡眠优先', rule: '固定熄灯时间，误差不超过30分钟', type: 'passive', trigger: '' }]},
+  { id: 'focus', name: '专注学习', icon: 'target', desc: '深度工作与启动', policies: [
+    { name: '深度工作', rule: '固定时段进入专注，只做一件事', type: 'semi', trigger: '进入专注时段时' },
+    { name: '启动斜坡', rule: '状态差时先做5分钟侦查任务再决定', type: 'semi', trigger: '启动困难时' },
+    { name: '单任务', rule: '专注时段不开第二个任务/标签页', type: 'passive', trigger: '' },
+    { name: '收尾仪式', rule: '结束前2分钟写下下次的起点', type: 'semi', trigger: '专注结束前' }]},
+];
+function packForm() {
+  openModal(`
+    <h2>${icon('layers')} 标准国策包</h2>
+    <div class="m-sub">预置的通用国策树，一键导入（根节点+子节点）。每天限导入 1 包；不想要时熄灭根节点即可整包删除，内化进度保留。</div>
+    ${PACKS.map(p => `<div class="pack-card">
+      <h4>${icon(p.icon)} ${p.name} <span class="muted small" style="font-weight:400">${p.desc}</span></h4>
+      <div class="pk-list">${p.policies.map(x => x.name).join(' · ')}</div>
+      <button class="btn sm" data-action="pack-import" data-id="${p.id}" ${todayAdded() ? 'disabled' : ''}>导入此包</button>
+    </div>`).join('')}
+    ${todayAdded() ? '<div class="notice red">今日已添加过国策/包，明天再来。</div>' : ''}
+    <button class="btn ghost block" data-action="close-modal" style="margin-top:6px">关闭</button>
+  `);
+}
+function packImport(id) {
+  if (todayAdded()) { toast('今日已添加过，明天再来'); return; }
+  const pack = PACKS.find(p => p.id === id);
+  if (!pack) return;
+  const root = { id: uid(), kind: 'policy', refId: null, parentId: null, addedDate: dayStr(), litDays: 0, darkMembers: [] };
+  const mkPolicy = (t, parentId) => {
+    let p = state.rsip.policies.find(x => x.name === t.name);
+    if (!p) { p = { id: uid(), ...t, upgradeable: false, upgrades: 0, totalDays: 0, createdAt: dayStr() }; state.rsip.policies.push(p); }
+    const n = { id: uid(), kind: 'policy', refId: p.id, parentId, addedDate: dayStr(), litDays: 0, darkMembers: [] };
+    state.rsip.tree.push(n);
+    return n;
+  };
+  const rootNode = mkPolicy(pack.policies[0], null);
+  pack.policies.slice(1).forEach(t => mkPolicy(t, rootNode.id));
+  const day = state.rsip.days[dayStr()] || (state.rsip.days[dayStr()] = {});
+  day.added = 'pack:' + id;
+  closeModal(); toast(`「${pack.name}」已导入国策树`); touch();
+}
+
+/* ───────── 链长增长曲线 ───────── */
+let chartSel = null;
+function chainSeries(c) {
+  const pts = [{ x: 0, y: 0 }]; let idx = 0;
+  for (const r of (c.runs || [])) {
+    for (let i = 1; i <= r.nodes; i++) { idx++; pts.push({ x: idx, y: i }); }
+    pts.push({ x: idx, y: 0, brk: true });
+  }
+  const cur = c.nodes.filter(n => n.kind !== 'scout');
+  for (let i = 1; i <= cur.length; i++) { idx++; pts.push({ x: idx, y: i }); }
+  return pts;
+}
+function chartSVG(pts) {
+  const W = 560, H = 190, L = 34, R = 12, T = 14, B = 26;
+  const maxX = Math.max(4, ...pts.map(p => p.x));
+  const maxY = Math.max(4, ...pts.map(p => p.y));
+  const sx = x => L + (x / maxX) * (W - L - R);
+  const sy = y => T + (1 - y / maxY) * (H - T - B);
+  let grid = '';
+  for (let i = 0; i <= 3; i++) {
+    const yv = Math.round(maxY * i / 3), yy = sy(yv);
+    grid += `<line x1="${L}" y1="${yy}" x2="${W - R}" y2="${yy}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${yy + 3}" text-anchor="end" font-size="9" fill="var(--faint)">${yv}</text>`;
+  }
+  const line = pts.filter(p => !p.brk).map(p => `${sx(p.x)},${sy(p.y)}`).join(' ');
+  const marks = pts.filter(p => !p.brk && p.x > 0).map(p => `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="2.6" fill="var(--gold)"/>`).join('');
+  let drops = '';
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].brk) drops += `<line x1="${sx(pts[i - 1].x)}" y1="${sy(pts[i - 1].y)}" x2="${sx(pts[i].x)}" y2="${sy(0)}" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="3 2"/><circle cx="${sx(pts[i].x)}" cy="${sy(0)}" r="3" fill="var(--red)"/>`;
+  }
+  const area = pts.filter(p => !p.brk).length ? `<polygon points="${L},${sy(0)} ${line} ${sx(pts.filter(p => !p.brk).slice(-1)[0].x)},${sy(0)}" fill="var(--gold)" opacity="0.07"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}">${grid}${area}<polyline points="${line}" fill="none" stroke="var(--gold)" stroke-width="2" stroke-linejoin="round"/>${marks}${drops}<text x="${W - R}" y="${H - 8}" text-anchor="end" font-size="9" fill="var(--faint)">专注序号 →</text></svg>`;
+}
+
+/* ───────── 警示特效 ───────── */
+function shakeScreen() {
+  if (state.settings.shake === false) return;
+  const app = $('#app');
+  app.classList.remove('shake'); void app.offsetWidth; app.classList.add('shake');
+  setTimeout(() => app.classList.remove('shake'), 550);
+}
+function vibrate() {
+  if (state.settings.vibrate && navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch {} }
+}
+
+/* ───────── 快捷面板（FAB） ───────── */
+function quickPanel() {
+  const s = state.ctdp.session;
+  if (s) {
+    const c = chainById(s.chainId);
+    openModal(`<h2>${icon('clock')} 专注进行中</h2><div class="m-sub">${esc(c?.name || '')} · ${s.kind === 'scout' ? '侦查任务' : '专注'}</div><button class="btn primary block" data-action="goto-focus">进入专注面板</button><button class="btn ghost block" data-action="close-modal" style="margin-top:8px">关闭</button>`);
+    return;
+  }
+  const chains = state.ctdp.chains.slice().sort((a, b) => (a.kind === 'elite' ? -1 : 1) - (b.kind === 'elite' ? -1 : 1));
+  openModal(`
+    <div class="modal-head"><h2>${icon('zap')} 快速开始</h2><button class="modal-x" data-action="close-modal">✕</button></div>
+    <div class="m-sub">选择你的启动方式。状态好直接专注，启动困难用预约或侦查。</div>
+    <button class="btn primary block" data-action="trigger-reserve" style="margin-bottom:10px">${icon('zap')} 打响指 · 预约 ${state.settings.reserveMin} 分钟</button>
+    ${chains.length ? chains.map(c => `<div class="qp-chain">
+      <div class="qp-name">${c.kind === 'elite' ? icon('crown') : icon('link')} ${esc(c.name)}<small>#${c.nodes.length} · ${c.minutes}min</small></div>
+      <button class="btn primary sm" data-action="start-focus" data-id="${c.id}">专注</button>
+      <button class="btn sm" data-action="start-scout" data-id="${c.id}">侦查</button>
+    </div>`).join('') : '<div class="empty">还没有专注链</div>'}
+    <button class="btn block" data-action="chain-form" style="margin-top:10px">＋ 新建专注链</button>
+  `);
+}
+
 /* ───────── 视图 ───────── */
 let curTab = 'today';
 function switchTab(t) {
@@ -828,6 +1039,7 @@ function switchTab(t) {
   window.scrollTo(0, 0);
 }
 function render() {
+  document.body.dataset.theme = state.settings.theme || 'gold';
   const v = $('#view');
   const views = { today: viewToday, focus: viewFocus, tree: viewTree, review: viewReview, settings: viewSettings };
   v.innerHTML = views[curTab]();
@@ -876,12 +1088,12 @@ function viewToday() {
       <div class="stat"><b class="num">${streak}</b><span>连续结算天数</span></div>
     </div>
     <div class="quick-grid">
-      <button class="quick gold" data-action="trigger-reserve"><b>打响指 · 预约</b><span>${state.settings.reserveMin} 分钟后开始专注</span></button>
-      <button class="quick" data-action="goto-focus"><b>直接启动专注</b><span>坐上神圣座位</span></button>
-      <button class="quick" data-action="win-form"><b>赢麻了 · 记喜报</b><span>今日 ${wins.length} 条</span></button>
-      <button class="quick" data-action="goto-review"><b>每日结算</b><span>${state.rsip.days[d]?.settled ? '今日已结算 ✓' : '今日未结算'}</span></button>
+      <button class="quick gold" data-action="trigger-reserve"><b>${icon('zap')} 打响指 · 预约</b><span>${state.settings.reserveMin} 分钟后开始专注</span></button>
+      <button class="quick" data-action="goto-focus"><b>${icon('link')} 直接启动专注</b><span>坐上神圣座位</span></button>
+      <button class="quick" data-action="win-form"><b>${icon('trophy')} 赢麻了 · 记喜报</b><span>今日 ${wins.length} 条</span></button>
+      <button class="quick" data-action="goto-review"><b>${icon('scale')} 每日结算</b><span>${state.rsip.days[d]?.settled ? '今日已结算 ✓' : '今日未结算'}</span></button>
     </div>
-    ${wins.length ? `<div class="sec-title">今日喜报</div><div class="card">${wins.map(w => `<div class="win-item"><span class="w-size s${w.size}">${['', '小赢', '中赢', '大赢'][w.size]}</span>${esc(w.text)}</div>`).join('')}</div>` : ''}
+    ${wins.length ? `<div class="sec-title">${icon('trophy')} 今日喜报 ${hint('win')}</div><div class="card">${wins.map(w => `<div class="win-item"><span class="w-size s${w.size}">${['', '小赢', '中赢', '大赢'][w.size]}</span>${esc(w.text)}</div>`).join('')}</div>` : ''}
     <div class="sec-title">作战信条</div>
     <div class="card muted small" style="line-height:1.9">
       善战者，胜于易胜者也。<br>
@@ -918,7 +1130,7 @@ function viewFocus() {
       <div class="count-time num" data-countdown="session">${done ? '✓ 时间已满' : fmtClock(left)}</div>
       <div class="progress"><i data-progress="session" style="width:${pct}%"></i></div>
       <div class="muted small" style="margin:6px 0 10px">${esc(s.task || c?.task || '专注任务')} · 目标 #${(c?.nodes.length || 0) + 1}</div>
-      ${s.kind !== 'scout' ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span class="muted small" style="flex-shrink:0">兵种</span><select id="session-branch" style="padding:5px 9px;font-size:.8rem">${BRANCHES.map(b => `<option ${s.branch === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>` : ''}
+      ${s.kind !== 'scout' ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span class="muted small" style="flex-shrink:0">兵种 ${hint('branches')}</span><select id="session-branch" style="padding:5px 9px;font-size:.8rem">${BRANCHES.map(b => `<option ${s.branch === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>` : ''}
       <div class="btn-row">
         ${s.kind === 'scout' ? (done
           ? '<button class="btn green" data-action="scout-extend">升级为正式任务 · 计入链长</button><button class="btn" data-action="scout-finish">结束侦查 · 不计链长</button>'
@@ -934,12 +1146,12 @@ function viewFocus() {
     <div class="muted small" style="text-align:center;margin:8px 0 4px">堵不如疏：先无压力地预约，让撞针刺开启动困难。</div>`;
   }
   const aux = state.ctdp.aux;
-  html += `<div class="sec-title">辅助链（预约链）</div>
+  html += `<div class="sec-title">${icon('zap')} 辅助链（预约链） ${hint('reserve')}</div>
   <div class="card">
     <div class="chain-head"><div class="name">预约链 <span class="tag normal">辅助</span></div><div class="chain-n num">#${aux.nodes.length}<small>历史最佳 ${aux.best || 0}</small></div></div>
     ${aux.precedents.length ? `<ul class="precedent-list">${aux.precedents.map(p => `<li>${esc(p.text)}</li>`).join('')}</ul>` : '<div class="muted small">信号触发后限时启动主任务，履约即 +1。</div>'}
   </div>`;
-  html += `<div class="sec-title">主链（任务链）</div>`;
+  html += `<div class="sec-title">${icon('link')} 主链（任务链） ${hint('seat')}</div>`;
   if (!state.ctdp.chains.length) {
     html += `<div class="empty">还没有专注链。先指定你的"神圣座位"。</div>`;
   }
@@ -958,7 +1170,7 @@ function viewFocus() {
         const units = c.nodes.filter(n => n.kind !== 'scout').length;
         const { info, current } = calcFormation(c.formation, units);
         return `<div class="formation">${renderFormation(c.formation, info, current)}
-          ${current ? `<div class="muted small" style="margin-top:5px">当前单元：${esc(current.name)} · 第${info[current.id].done + 1}单元</div>` : '<div class="muted small" style="margin-top:5px;color:var(--green)">✓ 编制已全部完成——大兵团作战胜利</div>'}</div>`;
+          ${current ? `<div class="muted small" style="margin-top:5px">当前单元：${esc(current.name)} · 第${info[current.id].done + 1}单元 ${hint('formation')}</div>` : '<div class="muted small" style="margin-top:5px;color:var(--green)">✓ 编制已全部完成——大兵团作战胜利</div>'}</div>`;
       })() : ''}
       <div class="btn-row" style="margin-top:10px">
         <button class="btn primary sm" data-action="start-focus" data-id="${c.id}" ${s ? 'disabled' : ''}>启动专注</button>
@@ -1032,12 +1244,13 @@ function viewTree() {
     ${f ? `<div class="notice blue">❄ 水密隔舱：${esc(f.reason)} · ${f.policyIds.length} 策冻结至 <b>${f.untilDate}</b>（当天须一次性重新满足）</div>` : ''}
     <div class="btn-row" style="margin-bottom:4px">
       <button class="btn primary" data-action="add-form" ${todayAdded() ? 'disabled' : ''}>＋ 今日加策${todayAdded() ? '（已用）' : ''}</button>
-      <button class="btn" data-action="freeze-form">水密隔舱</button>
+      <button class="btn" data-action="pack-form">${icon('layers')} 标准国策包</button>
+      <button class="btn" data-action="freeze-form">${icon('shield')} 水密隔舱</button>
       <button class="btn ghost" data-action="group-form">组建国策组</button>
     </div>
-    <div class="sec-title">国策树 · ${state.rsip.tree.length} 节点</div>
+    <div class="sec-title">${icon('layers')} 国策树 · ${state.rsip.tree.length} 节点 ${hint('tree')}</div>
     ${roots.length ? `<div class="tree">${roots.map(n => renderNode(n, true)).join('')}</div>` : '<div class="empty">树是空的。从最鸡毛蒜皮、逆风局也能活下来的小国策开始。</div>'}
-    <div class="sec-title">国策库（手牌）· ${lib.length}</div>
+    <div class="sec-title">${icon('book')} 国策库（手牌）· ${lib.length} ${hint('passive')}</div>
     ${lib.map(p => {
       const pct = Math.min(100, (p.totalDays || 0) / HABIT_DAYS * 100);
       return `<div class="lib-card">
@@ -1067,13 +1280,25 @@ let settleDate = null;
 function viewReview() {
   const pending = pendingDays();
   let html = '';
+  const chartables = [...state.ctdp.chains, { id: '__aux', name: '预约链（辅助）', nodes: state.ctdp.aux.nodes, runs: [], best: state.ctdp.aux.best }];
+  if (!chartSel || !chartables.find(c => c.id === chartSel)) chartSel = chartables[0]?.id || null;
+  const selChain = chartables.find(c => c.id === chartSel);
+  if (selChain) {
+    const pts = chainSeries(selChain);
+    html += `<div class="sec-title">${icon('chart')} 链长增长曲线</div>
+    <div class="card">
+      <select id="chart-chain" style="margin-bottom:6px">${chartables.map(c => `<option value="${c.id}" ${c.id === chartSel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <div class="chart-wrap">${chartSVG(pts)}</div>
+      <div class="chart-legend"><span><i style="background:var(--gold)"></i>链长</span><span><i style="background:var(--red)"></i>断裂清零</span><span>当前 #${selChain.nodes.filter(n => n.kind !== 'scout').length} · 最佳 ${selChain.best || 0} · 断裂 ${(selChain.runs || []).length} 次</span></div>
+    </div>`;
+  }
   if (pending.length) {
     const d = pending[0];
     if (settleDate !== d) { settleDate = d; settleMarks = {}; }
     const units = settleableUnits(d);
     const fz = state.rsip.freeze;
     const isUnfreezeDay = fz && d >= fz.untilDate;
-    html += `<div class="sec-title">每日结算 · ${fmtDateCN(d)}${pending.length > 1 ? `（还有 ${pending.length - 1} 天排队）` : ''}</div>
+    html += `<div class="sec-title">${icon('scale')} 每日结算 · ${fmtDateCN(d)}${pending.length > 1 ? `（还有 ${pending.length - 1} 天排队）` : ''} ${hint('collapse')}</div>
     ${isUnfreezeDay ? '<div class="notice blue">水密隔舱今日到期：被冻结国策必须逐一重新判定，未满足者熄灭。</div>' : ''}
     <div class="card">
       ${units.map(u => {
@@ -1152,11 +1377,13 @@ function settleConfirm(date) {
 function viewSettings() {
   const st = state.settings;
   const last = syncCfg.last ? new Date(syncCfg.last).toLocaleString('zh-CN') : '从未';
+  const notifyOn = ('Notification' in window && Notification.permission === 'granted');
   return `
-    <div class="sec-title">云同步 · GitHub 私有仓库</div>
-    <div class="card">
-      <div class="muted small" style="margin-bottom:10px">数据仓库：<code>${DATA_REPO.owner}/${DATA_REPO.repo}</code>（私有）。令牌只保存在本设备浏览器中，绝不上传。</div>
-      <div class="field"><label style="font-size:.76rem;color:var(--dim);display:block;margin-bottom:5px">访问令牌（fine-grained PAT）</label>
+    <details class="set-sec" open><summary>${icon('database')} 云同步 · GitHub 私有仓库</summary><div class="sec-body">
+      <div class="muted small" style="margin-bottom:10px">数据存于你自己的私有仓库，令牌只保存在本设备浏览器中，绝不上传。换设备时填同一仓库+令牌即可共享数据。</div>
+      <div class="field"><label>数据仓库（owner / repo）</label>
+        <div style="display:flex;gap:8px"><input id="set-owner" value="${esc(syncCfg.owner || DATA_REPO.owner)}" placeholder="GitHub 用户名"><input id="set-repo" value="${esc(syncCfg.repo || DATA_REPO.repo)}" placeholder="私有数据仓库名"></div></div>
+      <div class="field"><label>访问令牌（fine-grained PAT）</label>
         <input id="set-pat" type="password" value="${esc(syncCfg.pat)}" placeholder="github_pat_…"></div>
       <div class="btn-row">
         <button class="btn primary sm" data-action="sync-save">保存并连接</button>
@@ -1166,29 +1393,37 @@ function viewSettings() {
       <details class="help"><summary>如何获取令牌（每台设备做一次）</summary><ol>
         <li>打开 github.com → 右上头像 → Settings</li>
         <li>左栏最下 Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
-        <li>名字随意（如 ctdp-sync），Expiration 选长一些；Repository access 选 <b>Only select repositories</b> → 勾选 <b>ctdp-data</b></li>
+        <li>名字随意，Expiration 选长一些；Repository access 选 <b>Only select repositories</b> → 勾选你的数据仓库</li>
         <li>Permissions → Repository permissions → <b>Contents</b> 设为 <b>Read and write</b></li>
-        <li>Generate token，复制生成的 github_pat_ 开头的串，粘贴到上面的输入框</li>
+        <li>Generate token，复制 github_pat_ 开头的串，粘贴到上面的输入框</li>
       </ol></details>
-    </div>
-    <div class="sec-title">协议参数</div>
-    <div class="card">
+    </div></details>
+    <details class="set-sec"><summary>${icon('palette')} 外观与提醒</summary><div class="sec-body">
+      <div class="set-row"><div class="s-label">主题色<small> gold 金 / green 绿</small></div></div>
+      <div class="theme-row" style="margin-bottom:12px">
+        <button class="theme-sw gold ${st.theme !== 'green' ? 'on' : ''}" data-action="theme-set" data-id="gold"><i></i>暗夜金</button>
+        <button class="theme-sw green ${st.theme === 'green' ? 'on' : ''}" data-action="theme-set" data-id="green"><i></i>松石绿</button>
+      </div>
+      <div class="set-row"><div class="s-label">断裂抖动<small>链断裂/预约到期时屏幕抖动警示</small></div><button class="btn sm" data-action="toggle-shake">${st.shake !== false ? '已开启 ✓' : '已关闭'}</button></div>
+      <div class="set-row"><div class="s-label">震动提示<small>需设备支持，移动端有效</small></div><button class="btn sm" data-action="toggle-vibrate">${st.vibrate ? '已开启 ✓' : '已关闭'}</button></div>
+      <div class="set-row"><div class="s-label">倒计时通知<small>预约到期 / 专注完成时通知</small></div><button class="btn sm" data-action="ask-notify">${notifyOn ? '已开启 ✓' : '开启通知'}</button></div>
+    </div></details>
+    <details class="set-sec"><summary>${icon('clock')} 协议参数</summary><div class="sec-body">
       <div class="set-row"><div class="s-label">专注时长<small>神圣座位单次任务（分钟）</small></div><input type="number" id="set-focus" min="5" max="240" value="${st.focusMin}"></div>
       <div class="set-row"><div class="s-label">预约时延<small>打响指后必须启动的分钟数</small></div><input type="number" id="set-reserve" min="1" max="120" value="${st.reserveMin}"></div>
       <div class="set-row"><div class="s-label">侦查任务<small>低阻力启动（分钟）</small></div><input type="number" id="set-scout" min="1" max="30" value="${st.scoutMin}"></div>
       <div class="set-row"><div class="s-label">日界线<small>凌晨几点前算前一天（0-6时）</small></div><input type="number" id="set-daystart" min="0" max="6" value="${st.dayStartHour}"></div>
       <button class="btn block sm" data-action="settings-save" style="margin-top:10px">保存参数</button>
-    </div>
-    <div class="sec-title">通知与数据</div>
-    <div class="card">
-      <div class="set-row"><div class="s-label">倒计时提醒<small>预约到期 / 专注完成时通知</small></div><button class="btn sm" data-action="ask-notify">${('Notification' in window && Notification.permission === 'granted') ? '已开启 ✓' : '开启通知'}</button></div>
+    </div></details>
+    <details class="set-sec"><summary>${icon('book')} 数据与帮助</summary><div class="sec-body">
+      <div class="set-row"><div class="s-label">新手引导<small>重新查看协议问答引导</small></div><button class="btn sm" data-action="guide-reopen">查看</button></div>
       <div class="set-row"><div class="s-label">数据备份<small>导出/导入 JSON（含全部纪录）</small></div>
         <div class="btn-row"><button class="btn sm" data-action="export">导出</button><button class="btn sm" data-action="import">导入</button></div></div>
       <div class="set-row"><div class="s-label" style="color:var(--red)">全部重置<small>清空本设备与云端所有数据</small></div><button class="btn red sm" data-action="reset-all">重置</button></div>
-    </div>
+    </div></details>
     <div class="muted small" style="text-align:center;margin:18px 0;line-height:1.8">
-      基于《如何提高自制力？》中的 CTDP / RSIP 方法构建<br>
-      方法版权归原作者所有 · 本应用仅供个人使用
+      ${APP_VERSION} · 基于《如何提高自制力？》中的 CTDP / RSIP 方法构建<br>
+      方法版权归原作者所有 · 图标来自 Lucide（ISC）
     </div>`;
 }
 
@@ -1265,6 +1500,18 @@ document.addEventListener('click', e => {
     'upgrade': () => upgradeNode(id, parseInt(el.dataset.d)),
     'win-form': winForm,
     'win-confirm': winConfirm,
+    'hint': () => showHint(id),
+    'quick-panel': quickPanel,
+    'pack-form': packForm,
+    'pack-import': () => packImport(id),
+    'guide-prev': () => { guidePage = Math.max(0, guidePage - 1); renderGuide(); },
+    'guide-next': () => { guidePage = Math.min(GUIDE_PAGES.length - 1, guidePage + 1); renderGuide(); },
+    'guide-done': closeGuide,
+    'guide-skip': closeGuide,
+    'guide-reopen': () => { localStorage.removeItem(LS_GUIDE); showGuide(); },
+    'theme-set': () => { state.settings.theme = id; touch(); },
+    'toggle-shake': () => { state.settings.shake = state.settings.shake === false ? true : false; touch(); },
+    'toggle-vibrate': () => { state.settings.vibrate = !state.settings.vibrate; if (state.settings.vibrate) vibrate(); touch(); },
     'mark': () => {
       const pid = id, v = el.dataset.v;
       settleMarks[pid] = settleMarks[pid] === v ? undefined : v;
@@ -1281,7 +1528,10 @@ document.addEventListener('click', e => {
       settleDate = null; settleMarks = {};
     },
     'sync-save': async () => {
+      syncCfg.owner = ($('#set-owner')?.value.trim()) || DATA_REPO.owner;
+      syncCfg.repo = ($('#set-repo')?.value.trim()) || DATA_REPO.repo;
       syncCfg.pat = $('#set-pat').value.trim();
+      syncCfg.sha = null;
       saveSyncCfg();
       if (!syncCfg.pat) { setSyncStatus('off'); toast('已清除令牌'); return; }
       toast('正在连接…');
@@ -1347,6 +1597,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'session-branch' && state.ctdp.session) {
     state.ctdp.session.branch = e.target.value; touch();
   }
+  if (e.target.id === 'chart-chain') { chartSel = e.target.value; render(); }
 });
 
 /* ───────── 秒级心跳 ───────── */
@@ -1379,6 +1630,7 @@ setInterval(() => {
   if (r && !r.expired && Date.now() >= r.deadlineTs) {
     r.expired = true; saveLocal();
     beep(4); notify('预约到期', '立即坐上神圣座位！否则进行下必为例判定');
+    shakeScreen(); vibrate();
     render();
     if (!$('#modal-mask').classList.contains('show')) reserveRuling();
   }
@@ -1404,3 +1656,4 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 setSyncStatus(syncCfg.pat ? 'busy' : 'off');
 render();
 pullRemote(true);
+if (!localStorage.getItem(LS_GUIDE)) showGuide();

@@ -221,3 +221,72 @@ code{background:var(--panel2);padding:1px 6px;border-radius:4px;font-size:.76rem
 .fm-edit .fm-mark{min-width:36px}
 .fm-edit input[data-fname]{flex:1;padding:6px 9px;font-size:.8rem}
 .fm-edit input[data-fneed]{width:62px;padding:6px 4px;font-size:.8rem;text-align:center}
+
+/* ── 中央快捷按钮 FAB ── */
+#fab{position:fixed;bottom:calc(var(--nav-h) + 16px);left:50%;transform:translateX(-50%);z-index:60;width:58px;height:58px;border-radius:50%;background:linear-gradient(150deg,var(--gold),var(--gold-dim));border:2px solid rgba(255,255,255,.18);box-shadow:0 6px 22px rgba(0,0,0,.5),0 0 0 5px rgba(232,180,74,.10);display:flex;align-items:center;justify-content:center;transition:transform .15s}
+#fab:active{transform:translateX(-50%) scale(.92)}
+#fab svg{width:27px;height:27px;stroke:#14100a;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ── 行内批注 ── */
+.hint{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--gold-dim);color:var(--gold);font-size:.62rem;font-weight:700;margin-left:5px;vertical-align:middle;flex-shrink:0;line-height:1}
+.hint:active{background:var(--gold-dim)}
+
+/* ── 首启引导 ── */
+.guide-page{min-height:210px}
+.guide-page h3{font-size:1rem;color:var(--gold);margin-bottom:8px}
+.guide-page p{font-size:.84rem;color:var(--dim);line-height:1.85;margin-bottom:8px}
+.guide-page p b{color:var(--text)}
+.guide-dots{display:flex;gap:6px;justify-content:center;margin:12px 0}
+.guide-dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.guide-dots i.on{background:var(--gold)}
+.guide-check{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--dim);margin:10px 0}
+.guide-check input{width:auto}
+
+/* ── 曲线图 ── */
+.chart-wrap{margin-top:8px}
+.chart-wrap svg{width:100%;height:auto;display:block}
+.chart-legend{display:flex;gap:14px;font-size:.7rem;color:var(--dim);margin-top:6px;flex-wrap:wrap}
+.chart-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+
+/* ── 设置折叠分区 ── */
+details.set-sec{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);margin-bottom:10px;overflow:hidden}
+details.set-sec>summary{list-style:none;cursor:pointer;padding:14px 16px;font-size:.9rem;font-weight:600;display:flex;align-items:center;gap:9px}
+details.set-sec>summary::-webkit-details-marker{display:none}
+details.set-sec>summary::after{content:"▾";margin-left:auto;color:var(--faint);font-size:.8rem;transition:transform .2s}
+details.set-sec[open]>summary::after{transform:rotate(180deg)}
+details.set-sec>summary svg{width:18px;height:18px;stroke:var(--gold);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+details.set-sec .sec-body{padding:2px 16px 16px}
+
+/* ── 主题色板 ── */
+.theme-row{display:flex;gap:10px}
+.theme-sw{flex:1;display:flex;align-items:center;gap:9px;padding:11px 13px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel2);font-size:.82rem}
+.theme-sw.on{border-color:var(--gold)}
+.theme-sw i{width:20px;height:20px;border-radius:6px;flex-shrink:0}
+.theme-sw.gold i{background:linear-gradient(135deg,#E8B44A,#8a6a2a)}
+.theme-sw.green i{background:linear-gradient(135deg,#3FB950,#1d4a27)}
+
+/* ── 国策包 ── */
+.pack-card{border:1px solid var(--line);border-radius:var(--r-md);padding:12px 13px;margin-bottom:9px;background:var(--panel2)}
+.pack-card h4{font-size:.88rem;display:flex;align-items:center;gap:7px;margin-bottom:5px}
+.pack-card h4 svg{width:16px;height:16px;stroke:var(--gold);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pack-card .pk-list{font-size:.73rem;color:var(--dim);line-height:1.7;margin-bottom:8px}
+
+/* ── 快捷面板 ── */
+.qp-chain{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+.qp-chain:last-child{border:none}
+.qp-chain .qp-name{flex:1;font-size:.86rem}
+.qp-chain .qp-name small{display:block;color:var(--faint);font-size:.68rem}
+
+/* ── 抖动警示 ── */
+@keyframes shake{0%,100%{transform:translateX(0)}15%{transform:translateX(-7px)}30%{transform:translateX(6px)}45%{transform:translateX(-5px)}60%{transform:translateX(4px)}75%{transform:translateX(-2px)}90%{transform:translateX(1px)}}
+#app.shake{animation:shake .5s ease}
+
+/* ── 绿色主题 ── */
+body[data-theme=green]{--gold:#3FB950;--gold-dim:#1d4a27;background-image:radial-gradient(ellipse 80% 50% at 50% -10%, rgba(63,185,80,.07), transparent)}
+body[data-theme=green] .quick.gold{border-color:var(--gold-dim);background:linear-gradient(160deg,rgba(63,185,80,.13),var(--panel))}
+body[data-theme=green] .count-banner{border-color:var(--gold-dim);background:linear-gradient(150deg,rgba(63,185,80,.14),var(--panel))}
+body[data-theme=green] .notice{border-color:var(--gold-dim);background:rgba(63,185,80,.08);color:#7ee2a8}
+body[data-theme=green] #fab{background:linear-gradient(150deg,#3FB950,#1d4a27);box-shadow:0 6px 22px rgba(0,0,0,.5),0 0 0 5px rgba(63,185,80,.12)}
+body[data-theme=green] #fab svg{stroke:#08130a}
+body[data-theme=green] .btn.primary{color:#08130a}
+body[data-theme=green] .tag.elite,body[data-theme=green] .tag.up{color:#7ee2a8;border-color:var(--gold-dim)}
