@@ -184,6 +184,12 @@ function setSyncStatus(s, text) {
   const dot = $('#sync-dot');
   dot.className = s;
   $('#sync-text').textContent = text ?? ({ ok: '已同步', busy: '同步中…', err: '同步失败', off: '未配置同步' }[s]);
+  const pill = document.querySelector('.sync-pill');
+  if (pill) {
+    const label = { ok: '已同步', busy: '同步中…', err: '失败', off: '未连接' }[s] || '未连接';
+    pill.className = 'sync-pill ' + s;
+    pill.textContent = text && s === 'busy' ? text : label;
+  }
 }
 async function gh(path, opts = {}) {
   const ctrl = new AbortController();
