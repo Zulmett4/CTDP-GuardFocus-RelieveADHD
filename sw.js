@@ -1,5 +1,5 @@
 /* 作战台 Service Worker：应用壳缓存优先，API 永不缓存 */
-const CACHE = 'ctdp-shell-v10';
+const CACHE = 'ctdp-shell-v11';
 const SHELL = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {
