@@ -463,38 +463,42 @@ body[data-theme=cream] nav{background:rgba(255,252,245,.92)}
 
 /* ── 全屏翻页钟（Fliqlo 风格） ── */
 #flip{position:fixed;inset:0;z-index:80;display:none;flex-direction:column;align-items:center;justify-content:center;
- background:#0A0A0B;color:#EDEDED;overflow:hidden;user-select:none}
+ background:radial-gradient(125% 95% at 50% 0%,#141416 0%,#0A0A0C 55%,#050506 100%);color:#EDEDED;overflow:hidden;user-select:none;
+ --cw:clamp(48px,13vw,170px);--ch:calc(var(--cw) * 4 / 3);--fs:calc(var(--ch) * .84)}
 #flip.on{display:flex}
-#flip .flip-meta{position:absolute;top:30px;left:0;right:0;text-align:center;font-size:.8rem;letter-spacing:.28em;color:#6B6B6F;text-transform:uppercase}
-#flip .flip-target{position:absolute;bottom:34px;left:0;right:0;text-align:center;font-size:.86rem;color:#7A7A80}
-#flip .flip-clock{display:flex;align-items:center;gap:min(2vw,22px);transform:scale(1)}
-#flip .flip-colon{font-size:min(11vw,120px);color:#5A5A60;font-weight:300;line-height:1;transform:translateY(-4%)}
-.flip-card{position:relative;width:min(20vw,190px);height:min(28vw,268px);border-radius:min(1.6vw,14px);
- background:linear-gradient(180deg,#2A2A2E,#17171A);box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.05) inset;
+#flip .flip-meta{position:absolute;top:34px;left:0;right:0;text-align:center;font-size:.76rem;letter-spacing:.3em;color:#7C7C84;text-transform:uppercase}
+#flip .flip-target{position:absolute;bottom:42px;left:24px;right:24px;text-align:center;font-size:.88rem;color:#8E8E96;line-height:1.6}
+#flip .flip-clock{display:flex;align-items:center;justify-content:center;gap:clamp(6px,1.2vw,18px);max-width:96vw}
+#flip .flip-colon{font-size:calc(var(--ch) * .38);color:#6C6C74;font-weight:300;line-height:1;transform:translateY(-6%)}
+.flip-card{position:relative;width:var(--cw);height:var(--ch);border-radius:calc(var(--cw) * .1);overflow:hidden;
+ background:#1A1A1E;box-shadow:0 22px 46px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06) inset;
  font-variant-numeric:tabular-nums}
-.flip-card .fc-half{position:absolute;left:0;right:0;height:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;
- font-size:min(28vw,268px);font-weight:600;line-height:1;color:#F2F2F4}
-.flip-card .fc-top{top:0;border-radius:min(1.6vw,14px) min(1.6vw,14px) 0 0;background:linear-gradient(180deg,#313136,#26262A);
- align-items:flex-end;padding-bottom:.06em;border-bottom:1px solid rgba(0,0,0,.55)}
-.flip-card .fc-bottom{bottom:0;border-radius:0 0 min(1.6vw,14px) min(1.6vw,14px);background:linear-gradient(180deg,#1D1D21,#141417);
- align-items:flex-start;padding-top:.06em}
-.flip-card .fc-flap{position:absolute;left:0;right:0;height:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;
- font-size:min(28vw,268px);font-weight:600;line-height:1;color:#F2F2F4;backface-visibility:hidden}
-.flip-card .fc-flap-top{top:0;transform-origin:bottom center;border-radius:min(1.6vw,14px) min(1.6vw,14px) 0 0;
- background:linear-gradient(180deg,#313136,#26262A);align-items:flex-end;padding-bottom:.06em;border-bottom:1px solid rgba(0,0,0,.5)}
-.flip-card .fc-flap-bottom{bottom:0;transform-origin:top center;border-radius:0 0 min(1.6vw,14px) min(1.6vw,14px);
- background:linear-gradient(180deg,#1D1D21,#141417);align-items:flex-start;padding-top:.06em;transform:rotateX(90deg)}
+.flip-card .fc-half{position:absolute;left:0;right:0;height:50%;overflow:hidden;display:flex;justify-content:center;
+ font-size:var(--fs);font-weight:600;line-height:var(--ch);color:#F5F5F7;font-family:"Helvetica Neue",Arial,sans-serif}
+.flip-card .fc-top{top:0;align-items:flex-start;background:linear-gradient(180deg,#34343B,#27272C);
+ border-radius:calc(var(--cw) * .1) calc(var(--cw) * .1) 0 0;box-shadow:inset 0 -1px 0 rgba(0,0,0,.65)}
+.flip-card .fc-bottom{bottom:0;align-items:flex-end;background:linear-gradient(180deg,#1F1F24,#131317);
+ border-radius:0 0 calc(var(--cw) * .1) calc(var(--cw) * .1);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.flip-card .fc-flap{position:absolute;left:0;right:0;height:50%;overflow:hidden;display:flex;justify-content:center;
+ font-size:var(--fs);font-weight:600;line-height:var(--ch);color:#F5F5F7;font-family:"Helvetica Neue",Arial,sans-serif;
+ backface-visibility:hidden;z-index:2}
+.flip-card .fc-flap-top{top:0;align-items:flex-start;transform-origin:bottom center;
+ background:linear-gradient(180deg,#3A3A42,#2A2A30);border-radius:calc(var(--cw) * .1) calc(var(--cw) * .1) 0 0}
+.flip-card .fc-flap-bottom{bottom:0;align-items:flex-end;transform-origin:top center;
+ background:linear-gradient(180deg,#1F1F24,#131317);border-radius:0 0 calc(var(--cw) * .1) calc(var(--cw) * .1);transform:rotateX(90deg)}
 @keyframes flapDown{from{transform:rotateX(0)}to{transform:rotateX(-90deg)}}
 @keyframes flapUp{from{transform:rotateX(90deg)}to{transform:rotateX(0)}}
-.flip-card.flipping .fc-flap-top{animation:flapDown .22s ease-in forwards}
-.flip-card.flipping .fc-flap-bottom{animation:flapUp .22s ease-out .22s forwards}
-#flip .flip-exit{position:absolute;top:22px;right:22px;width:38px;height:38px;border-radius:50%;
- border:1px solid #2E2E33;color:#7A7A80;display:flex;align-items:center;justify-content:center;font-size:1rem}
-#flip .flip-remain{position:absolute;bottom:78px;left:0;right:0;text-align:center;font-size:.74rem;color:#5F5F66;letter-spacing:.12em}
-@media (max-aspect-ratio:1/1){
- .flip-card{width:38vw;height:52vw}
- .flip-card .fc-half,.flip-card .fc-flap{font-size:52vw}
- #flip .flip-colon{font-size:26vw}
+.flip-card.flipping .fc-flap-top{animation:flapDown .24s ease-in forwards}
+.flip-card.flipping .fc-flap-bottom{animation:flapUp .24s ease-out .24s forwards}
+#flip .flip-exit{position:absolute;top:20px;right:20px;width:40px;height:40px;border-radius:50%;
+ border:1px solid #2E2E35;color:#8A8A92;background:transparent;display:flex;align-items:center;justify-content:center;font-size:1rem}
+#flip .flip-exit:hover{color:#E8E8EE;border-color:#4A4A52}
+#flip .flip-remain{position:absolute;bottom:96px;left:0;right:0;text-align:center;font-size:.74rem;color:#6E6E77;letter-spacing:.14em}
+@media (max-width:520px){
+ #flip{--cw:clamp(38px,12.5vw,90px)}
+ #flip .flip-meta{top:24px;font-size:.66rem;letter-spacing:.22em}
+ #flip .flip-target{bottom:30px;font-size:.78rem;left:16px;right:16px}
+ #flip .flip-remain{bottom:80px}
 }
 
 /* ── 调试面板（隐藏入口） ── */
