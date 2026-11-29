@@ -218,7 +218,7 @@ async function pullRemote(silent = true) {
   try {
     const r = await gh(`/repos/${repoOwner()}/${repoName()}/contents/${DATA_REPO.path}?t=${Date.now()}`);
     if (r.status === 404) { syncCfg.sha = null; saveSyncCfg(); await pushRemote(); return; }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!r.ok) { const er = new Error('HTTP ' + r.status); er.status = r.status; throw er; }
     const j = await r.json();
     syncCfg.sha = j.sha;
     const remote = JSON.parse(b64dec(j.content));
@@ -232,9 +232,11 @@ async function pullRemote(silent = true) {
     syncCfg.last = nowISO(); saveSyncCfg();
     setSyncStatus('ok');
   } catch (e) {
-    setSyncStatus('err', '同步失败');
-    if (!silent) toast('拉取失败：' + e.message);
-    scheduleRetry();
+    const auth = e.status === 401 || e.status === 403;
+    setSyncStatus('err', auth ? '令牌失效' : '同步失败');
+    if (auth) toast('同步失败：令牌已失效，请在设置页重新粘贴令牌（会自动重连）');
+    else if (!silent) toast('拉取失败：' + e.message);
+    if (!auth) scheduleRetry();
   }
 }
 async function pushRemote() {
@@ -259,13 +261,14 @@ async function pushRemote() {
         r = await gh(`/repos/${repoOwner()}/${repoName()}/contents/${DATA_REPO.path}`, { method: 'PUT', body: JSON.stringify(body) });
       }
     }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!r.ok) { const er = new Error('HTTP ' + r.status); er.status = r.status; throw er; }
     const j = await r.json();
     syncCfg.sha = j.content.sha; syncCfg.last = nowISO(); saveSyncCfg();
     setSyncStatus('ok');
   } catch (e) {
-    setSyncStatus('err', '同步失败');
-    scheduleRetry();
+    const auth = e.status === 401 || e.status === 403;
+    setSyncStatus('err', auth ? '令牌失效' : '同步失败');
+    if (!auth) scheduleRetry();
   } finally {
     pushing = false;
     if (pendingPush) { pendingPush = false; queuePush(); }
