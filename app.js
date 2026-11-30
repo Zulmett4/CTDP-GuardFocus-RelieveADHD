@@ -2029,6 +2029,7 @@ function viewSettings() {
             <button class="btn primary sm" data-action="sync-now">🔄 立即同步</button>
             <button class="btn ghost sm" data-action="sync-disconnect">断开连接</button>
           </div>
+          <button class="btn ghost block sm" data-action="sync-device" style="margin-top:7px">📱 令牌失效？用设备码重新登录</button>
         ` : `
           <button class="btn primary block" data-action="sync-device" style="margin-bottom:8px">📱 设备码登录（推荐 · 手机也不用输长串）</button>
           <div class="muted small" style="margin:0 0 12px;line-height:1.7">点一下会出 8 位码 → 在 GitHub 授权一次 → 自动绑定并首同步。电脑、手机、平板同一个流程。</div>
