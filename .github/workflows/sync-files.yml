@@ -1,5 +1,8 @@
 name: sync-files
 on:
+  push:
+    paths:
+      - '.github/workflows/sync-files.yml'
   workflow_dispatch:
 jobs:
   sync:
