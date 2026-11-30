@@ -430,6 +430,16 @@ body[data-theme=green] .tag.elite,body[data-theme=green] .tag.up{color:#7ee2a8;b
 .sync-kv{display:flex;justify-content:space-between;gap:10px;font-size:.74rem;color:var(--dim);padding:6px 0 2px;border-top:1px dashed var(--line)}
 .sync-kv b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
 
+/* v0.06：设备码登录弹窗 */
+.dev-step{font-size:.78rem;color:var(--dim);margin:0 0 6px;line-height:1.6;display:flex;gap:7px;align-items:baseline}
+.dev-step b{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;
+ background:var(--gold-dim);color:var(--text);font-size:.72rem;flex-shrink:0}
+.dev-link{color:var(--gold);text-decoration:none;word-break:break-all}
+.dev-code{margin:8px 0 12px;padding:16px;border-radius:12px;border:1px dashed var(--gold-dim);
+ background:rgba(232,180,74,.08);color:var(--gold);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+ font-size:1.6rem;letter-spacing:.16em;text-align:center;cursor:pointer;user-select:all;-webkit-user-select:all;font-weight:600}
+.dev-code:active{filter:brightness(1.2)}
+
  /* ───── v0.05：主题扩展 / 全屏翻页钟 / 调试面板 ───── */
 /* 主题色板按钮（6 套） */
 .theme-sw{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);

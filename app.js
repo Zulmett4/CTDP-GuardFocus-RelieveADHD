@@ -15,7 +15,8 @@ const nowISO = () => new Date().toISOString();
 
 const LS_STATE = 'ctdp-state-v1';
 const LS_SYNC = 'ctdp-sync-v1';
-const APP_VERSION = 'v0.05';
+const APP_VERSION = 'v0.06';
+const OAUTH_CLIENT_ID = 'Ov23liWxP7ZjjYUbDDwP'; // 公开的 OAuth App client_id（设备码登录用，不含密钥）
 const DATA_REPO = { owner: 'Zulmett4', repo: 'ctdp-data', path: 'data.json' };
 const repoOwner = () => syncCfg.owner || DATA_REPO.owner;
 const repoName = () => syncCfg.repo || DATA_REPO.repo;
@@ -281,11 +282,11 @@ function queuePush() {
 }
 
 /* ───────── 一键接入云同步 ───────── */
-function patValid(p) { return /^(github_pat_|ghp_)/.test(p || ''); }
-async function oneClickConnect() {
+function patValid(p) { return /^(github_pat_|ghp_|gho_)/.test(p || ''); }
+async function oneClickConnect(patArg) {
   const input = $('#set-pat1');
-  const pat = (input?.value || '').trim();
-  if (!pat) { toast('先粘贴访问令牌'); input?.focus(); return; }
+  const pat = (patArg || input?.value || '').trim();
+  if (!pat) { toast('先粘贴访问令牌，或用上面的设备码登录'); input?.focus(); return; }
   if (!patValid(pat)) { toast('令牌格式不对：应以 github_pat_ 开头'); input?.focus(); return; }
   const btn = $('#sync-go');
   const reset = () => { if (btn) { btn.disabled = false; btn.textContent = '⚡ 一键连接并同步'; } };
@@ -349,6 +350,78 @@ function syncDisconnect() {
   setSyncStatus('off');
   render();
   toast('已断开，本机令牌已清除');
+}
+
+/* ───────── 设备码登录（GitHub Device Flow：手机上不用生成/粘贴长令牌） ───────── */
+let devicePollTimer = null;
+async function ghAuth(path, body) {
+  const r = await fetch('https://github.com' + path, {
+    method: 'POST',
+    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let j = {};
+  try { j = await r.json(); } catch {}
+  return { ok: r.ok, status: r.status, j };
+}
+async function deviceLoginStart() {
+  try {
+    const { j } = await ghAuth('/login/device/code', { client_id: OAUTH_CLIENT_ID, scope: 'repo' });
+    if (!j.device_code || !j.user_code) throw new Error(j.error_description || j.error || '接口无响应');
+    openDeviceModal(j);
+    devicePoll(j.device_code, j.interval || 5, j.expires_in || 900);
+  } catch (e) {
+    toast('获取设备码失败：' + e.message + '（可改用令牌方式）');
+  }
+}
+function openDeviceModal(j) {
+  openModal(`
+    <div class="dev-wait">
+      <div style="font-weight:700;font-size:16px">用 GitHub 授权一次，之后自动同步</div>
+      <div class="muted small" style="margin:6px 0 12px;line-height:1.7">不需要再生成令牌。手机、平板、另一台电脑都走同一套流程，只需输入这 8 位码。</div>
+      <div class="dev-step"><b>1</b> 打开授权页 <a href="https://github.com/login/device" target="_blank" rel="noopener" class="dev-link">github.com/login/device</a></div>
+      <div class="dev-step"><b>2</b> 输入下面的码（点一下即复制）</div>
+      <div class="dev-code" id="dev-code" data-action="dev-copy">${esc(j.user_code)}</div>
+      <div class="dev-step"><b>3</b> 点 Continue → 确认授权（Authorize）</div>
+      <div class="muted small" id="dev-status" style="margin:10px 0 4px">等待授权中…（${Math.round((j.expires_in || 900) / 60)} 分钟内有效）</div>
+      <div class="btn-row"><button class="btn primary sm" data-action="dev-open">打开授权页</button><button class="btn ghost sm" data-action="dev-cancel">取消</button></div>
+    </div>`, true);
+}
+function devCopyCode() {
+  const t = $('#dev-code')?.textContent?.trim(); if (!t) return;
+  const done = () => toast('已复制：' + t);
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(done).catch(() => toast('复制失败，手动记下：' + t));
+  else toast('手动记下这串：' + t);
+}
+function devCancel() { clearTimeout(devicePollTimer); closeModal(); }
+async function devicePoll(deviceCode, interval, expiresIn) {
+  const t0 = Date.now();
+  let iv = interval;
+  const status = (msg) => { const el = $('#dev-status'); if (el) el.textContent = msg; };
+  const fail = (msg) => { clearTimeout(devicePollTimer); status(msg + ' · 关闭后重试，或改用令牌方式'); };
+  const tick = async () => {
+    if (Date.now() - t0 > expiresIn * 1000) { fail('码已过期'); return; }
+    try {
+      const { j } = await ghAuth('/login/oauth/access_token', {
+        client_id: OAUTH_CLIENT_ID, device_code: deviceCode,
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      });
+      if (j.access_token) {
+        clearTimeout(devicePollTimer);
+        status('已授权，正在定位数据仓…');
+        closeModal();
+        await oneClickConnect(j.access_token);
+        return;
+      }
+      if (j.error === 'slow_down') iv += 5;
+      else if (j.error === 'access_denied') { fail('已取消授权'); return; }
+      else if (j.error === 'expired_token') { fail('码已过期'); return; }
+      else if (j.error && j.error !== 'authorization_pending') { fail(j.error_description || j.error); return; }
+      status('等待授权中…（授权完成会自动继续）');
+    } catch (e) { /* 网络抖动，继续等 */ }
+    devicePollTimer = setTimeout(tick, (iv + 1) * 1000);
+  };
+  devicePollTimer = setTimeout(tick, (iv + 1) * 1000);
 }
 
 /* ───────── 提示音 / 通知 ───────── */
@@ -1415,6 +1488,7 @@ const CHANGELOG = [
   { v: 'v0.03', d: '通用化改版', items: ['去除特定人群设定，转为通用工具', '15 条概念批注（? 点开即解释）', '5 页问答式新手引导，可"下次不再提醒"', '界面图标统一为开源图标集', '设置页折叠分区、4 个标准国策包', '链长增长曲线、双主题、断裂抖动与震动', '底部中央大按钮：一键快速开始'] },
   { v: 'v0.05', d: '本次更新', items: ['一键接入云同步：粘贴一次令牌即自动识别账号、定位/创建数据仓并完成首同步', '全屏翻页钟（Fliqlo 风格），防止注意力涣散', '新增 碧绿 / 暖橙 / 古董白 / 天蓝 四套主题', '国策失效时抖动 + 震动 + 警示动画', '旧口径数据锁定：升级前的历史记录不重排', '图片图标总量 200KB 上限拦截', '隐藏调试面板（连点 Logo 6 次，仅当次有效）', '仓库更名为 CTDP-GuardFocus-RelieveADHD，README 重写'] },
   { v: 'v0.04', d: '统一时钟与成就', items: ['加策改为窗口制：默认 07:30 / 23:00 刷新，时刻可自改', '结算日界线与加策刷新统一为同一条时钟', '成就系统：20 个成就、成就点数、四档稀有度、解锁提示', '结算完成动画（对勾描边）', '国策图标：自动匹配 emoji + 可上传自定义小图', '新增更新日志（本页）'] },
+  { v: 'v0.06', d: '本次更新', items: ['设备码登录：屏幕上出 8 位码 → 在 GitHub 授权一次即可接入同步，手机上无需再生成/粘贴 93 位令牌', '电脑、手机、平板同一套流程，授权后自动识别账号、定位（或创建）私有数据仓并首同步', '登录弹窗显示码、可点击复制、可一键打开授权页，等待授权期间自动轮询', '保留原有「粘贴令牌」入口，作为备用方案'] },
 ];
 function changelogPanel() {
   openModal(`<div class="modal-head"><h2>${icon('scroll')} 更新日志</h2><button class="modal-x" data-action="close-modal">✕</button></div>
@@ -1956,10 +2030,13 @@ function viewSettings() {
             <button class="btn ghost sm" data-action="sync-disconnect">断开连接</button>
           </div>
         ` : `
+          <button class="btn primary block" data-action="sync-device" style="margin-bottom:8px">📱 设备码登录（推荐 · 手机也不用输长串）</button>
+          <div class="muted small" style="margin:0 0 12px;line-height:1.7">点一下会出 8 位码 → 在 GitHub 授权一次 → 自动绑定并首同步。电脑、手机、平板同一个流程。</div>
+          <div class="muted small" style="margin:0 0 6px">或：已有令牌时直接粘贴</div>
           <input id="set-pat1" type="password" placeholder="粘贴 github_pat_…（只存本机）" autocomplete="off" spellcheck="false">
-          <button class="btn primary block" id="sync-go" data-action="sync-onclick" style="margin-top:10px">⚡ 一键连接并同步</button>
+          <button class="btn block" id="sync-go" data-action="sync-onclick" style="margin-top:10px">⚡ 一键连接并同步</button>
           <button class="btn ghost block sm" data-action="sync-paste" style="margin-top:7px">📋 从剪贴板粘贴并接入</button>
-          <div class="muted small" style="margin-top:8px;line-height:1.7">自动完成：验令牌 → 识别账号 → 找到（或创建）私有数据仓 → 拉取/上传。</div>
+          <div class="muted small" style="margin-top:8px;line-height:1.7">两种方式都会自动完成：识别账号 → 找到（或创建）私有数据仓 → 拉取/上传。</div>
         `}
       </div>
       <details class="help"><summary>如何获取令牌（一次性，约 2 分钟）</summary><ol>
@@ -2151,10 +2228,14 @@ document.addEventListener('click', e => {
       settleDate = null; settleMarks = {};
     },
     'sync-shortcut': async () => {
-      if (!syncCfg.pat) { switchTab('settings'); toast('先粘贴令牌，一键接入云同步'); return; }
+      if (!syncCfg.pat) { switchTab('settings'); toast('用「设备码登录」一次即可接入云同步'); return; }
       await pullRemote(false);
       if (syncStatus === 'ok') toast('✓ 已同步');
     },
+    'sync-device': deviceLoginStart,
+    'dev-open': () => { try { open('https://github.com/login/device', '_blank', 'noopener'); } catch (e) { location.href = 'https://github.com/login/device'; } },
+    'dev-copy': devCopyCode,
+    'dev-cancel': devCancel,
     'sync-onclick': oneClickConnect,
     'sync-paste': async () => {
       try {
